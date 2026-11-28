@@ -1,27 +1,31 @@
-"""Auto-clip workflows: watch a YouTube channel and clip every new upload.
+"""Auto-clip workflows: watch a YouTube channel, preview uploads, and optionally schedule/publish clips.
 
-A workflow stores the channel to watch and the newest video seen so far. The
-cron worker polls each enabled workflow's RSS feed (no API key, no quota); every
-upload newer than the marker becomes a regular highlights task with the user's
-defaults, minutes charged exactly like a task the user created by hand.
-
-The UI calls this feature "Workflows"; internally ``task.workflow`` is the clip
-kind (highlights, series, …), so everything here keeps the ``auto_clip_`` name.
+A workflow stores the channel to watch, rich preview metadata (avatar, @handle,
+subscriber count), clip generation preferences, and optional post-render
+scheduling/publishing (via Buffer / connected accounts OR a zero-setup webhook
+such as Discord / n8n / Make — requiring zero Google Cloud or API keys).
 """
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import math
 import secrets
+import socket
+import urllib.parse
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+import requests
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..caption_templates import CAPTION_TEMPLATES, FX_CAPTION_TEMPLATES_DICT
+from ..clip_duration import CLIP_DURATIONS
 from ..config import Config, get_config
 from ..models import AutoClipWorkflow
+from ..repositories.clip_repository import ClipRepository
 from ..repositories.task_repository import TaskRepository
 from ..source_identity import source_key_for_url
 from ..utils.async_helpers import run_in_thread
@@ -30,19 +34,25 @@ from ..youtube_channels import (
     ChannelFeedEntry,
     ChannelFeedError,
     ChannelResolutionError,
+    ChannelSearchCandidate,
+    ResolvedChannel,
+    default_video_thumbnail,
     fetch_channel_feed,
+    preview_channel_query,
     resolve_channel,
     select_new_entries,
+    watch_url,
 )
 from .billing_service import BillingLimitExceeded, BillingService
 from .task_service import TaskService
 
 logger = logging.getLogger(__name__)
 
-# One poll clips at most this many uploads; a burst keeps working on the rest
-# on the following polls without flooding the queue (and the user's minutes).
 MAX_CLIPS_PER_CHECK = 3
 LAST_ERROR_MAX_CHARS = 500
+
+VALID_PUBLISH_MODES = {"off", "scheduled", "immediate"}
+ALL_CAPTION_TEMPLATES = set(CAPTION_TEMPLATES.keys()) | set(FX_CAPTION_TEMPLATES_DICT.keys())
 
 
 class AutoClipError(Exception):
@@ -54,26 +64,248 @@ class AutoClipError(Exception):
         self.detail = detail
 
 
+def _serialize_entry(entry: ChannelFeedEntry) -> Dict[str, Any]:
+    return {
+        "video_id": entry.video_id,
+        "title": entry.title,
+        "published_at": entry.published_at.isoformat(),
+        "thumbnail_url": entry.thumbnail_url or default_video_thumbnail(entry.video_id),
+        "views": entry.views,
+        "watch_url": f"https://www.youtube.com/watch?v={entry.video_id}",
+    }
+
+
+def _serialize_candidate(cand: ChannelSearchCandidate) -> Dict[str, Any]:
+    return {
+        "channel_id": cand.channel_id,
+        "channel_title": cand.channel_title,
+        "channel_handle": cand.channel_handle,
+        "channel_url": cand.channel_url or watch_url(cand.channel_id),
+        "avatar_url": cand.avatar_url,
+        "subscriber_text": cand.subscriber_text,
+        "description": cand.description,
+    }
+
+
+def _serialize_resolved_channel(resolved: ResolvedChannel, max_videos: int = 6) -> Dict[str, Any]:
+    return {
+        "channel_id": resolved.channel_id,
+        "channel_title": resolved.channel_title,
+        "channel_handle": resolved.channel_handle,
+        "channel_url": resolved.channel_url or watch_url(resolved.channel_id),
+        "avatar_url": resolved.avatar_url,
+        "subscriber_text": resolved.subscriber_text,
+        "description": resolved.description,
+        "recent_videos": [_serialize_entry(item) for item in resolved.entries[:max_videos]],
+    }
+
+
 def _public_workflow(row: Any) -> Dict[str, Any]:
     def iso(value: Optional[datetime]) -> Optional[str]:
         return value.isoformat() if value else None
+
+    raw_accounts = getattr(row, "target_account_ids", None)
+    account_ids = (
+        [str(x) for x in raw_accounts if isinstance(x, str) and x.strip()]
+        if isinstance(raw_accounts, list)
+        else []
+    )
 
     return {
         "id": row.id,
         "channel_url": row.channel_url,
         "channel_id": row.channel_id,
         "channel_title": row.channel_title,
+        "channel_handle": getattr(row, "channel_handle", None),
+        "channel_avatar_url": getattr(row, "channel_avatar_url", None),
+        "subscriber_text": getattr(row, "subscriber_text", None),
         "enabled": bool(row.enabled),
+        "publish_mode": getattr(row, "publish_mode", None) or "off",
+        "schedule_interval_minutes": int(getattr(row, "schedule_interval_minutes", 120) or 120),
+        "initial_delay_minutes": int(getattr(row, "initial_delay_minutes", 0) or 0),
+        "max_clips_to_publish": int(
+            getattr(row, "max_clips_to_publish", 3)
+            if getattr(row, "max_clips_to_publish", None) is not None
+            else 3
+        ),
+        "target_account_ids": account_ids,
+        "clip_length": getattr(row, "clip_length", None) or "auto",
+        "caption_template": getattr(row, "caption_template", None) or "default",
+        "add_subtitles": bool(getattr(row, "add_subtitles", True)),
+        "source_watermark": bool(getattr(row, "source_watermark", True)),
+        "webhook_url": getattr(row, "webhook_url", None),
         "last_checked_at": iso(row.last_checked_at),
         "last_triggered_at": iso(row.last_triggered_at),
         "videos_clipped": int(row.videos_clipped or 0),
         "last_error": row.last_error,
-        "created_at": iso(row.created_at),
+        "created_at": iso(getattr(row, "created_at", None)),
     }
 
 
 def _trim_error(message: str) -> str:
     return message[:LAST_ERROR_MAX_CHARS]
+
+
+def validate_webhook_url(raw_url: Any) -> Optional[str]:
+    """Validate optional HTTPS webhook URL and block private/loopback SSRF targets."""
+    if raw_url is None:
+        return None
+    if not isinstance(raw_url, str):
+        raise AutoClipError(422, "webhook_url must be a valid https:// URL.")
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 1000:
+        raise AutoClipError(422, "webhook_url is too long.")
+    parsed = urllib.parse.urlparse(cleaned)
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise AutoClipError(422, "Webhook URL must start with https://.")
+    host = parsed.hostname.strip().lower()
+    if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
+        raise AutoClipError(422, "Webhook URL cannot target local addresses.")
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_reserved
+            or ip_obj.is_multicast
+        ):
+            raise AutoClipError(422, "Webhook URL cannot target private IP addresses.")
+    except ValueError:
+        pass
+    return cleaned
+
+
+def _parse_workflow_options(data: Dict[str, Any], *, partial: bool = False) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+
+    if "publish_mode" in data or not partial:
+        mode = str(data.get("publish_mode") or "off").strip().lower()
+        if mode not in VALID_PUBLISH_MODES:
+            raise AutoClipError(
+                422, "publish_mode must be off, scheduled, or immediate."
+            )
+        out["publish_mode"] = mode
+
+    if "schedule_interval_minutes" in data or not partial:
+        try:
+            interval = int(data.get("schedule_interval_minutes", 120))
+        except (TypeError, ValueError) as exc:
+            raise AutoClipError(422, "schedule_interval_minutes must be an integer.") from exc
+        out["schedule_interval_minutes"] = max(15, min(1440, interval))
+
+    if "initial_delay_minutes" in data or not partial:
+        try:
+            delay = int(data.get("initial_delay_minutes", 0))
+        except (TypeError, ValueError) as exc:
+            raise AutoClipError(422, "initial_delay_minutes must be an integer.") from exc
+        out["initial_delay_minutes"] = max(0, min(1440, delay))
+
+    if "max_clips_to_publish" in data or not partial:
+        try:
+            max_clips = int(
+                data["max_clips_to_publish"]
+                if "max_clips_to_publish" in data and data["max_clips_to_publish"] is not None
+                else 3
+            )
+        except (TypeError, ValueError) as exc:
+            raise AutoClipError(422, "max_clips_to_publish must be an integer.") from exc
+        out["max_clips_to_publish"] = max(0, min(20, max_clips))
+
+    if "target_account_ids" in data or not partial:
+        raw_ids = data.get("target_account_ids")
+        if raw_ids is None:
+            out["target_account_ids"] = []
+        elif isinstance(raw_ids, list) and all(isinstance(x, str) for x in raw_ids):
+            out["target_account_ids"] = [x.strip() for x in raw_ids if x.strip()][:25]
+        else:
+            raise AutoClipError(422, "target_account_ids must be a list of account IDs.")
+
+    if "clip_length" in data or not partial:
+        clip_len = str(data.get("clip_length") or "auto").strip().lower()
+        if clip_len not in CLIP_DURATIONS:
+            raise AutoClipError(422, "clip_length must be auto, short, medium, or long.")
+        out["clip_length"] = clip_len
+
+    if "caption_template" in data or not partial:
+        tpl = str(data.get("caption_template") or "default").strip()
+        if tpl not in ALL_CAPTION_TEMPLATES:
+            tpl = "default"
+        out["caption_template"] = tpl
+
+    if "add_subtitles" in data or not partial:
+        val = data.get("add_subtitles", True)
+        if not isinstance(val, bool):
+            raise AutoClipError(422, "add_subtitles must be true or false.")
+        out["add_subtitles"] = val
+
+    if "source_watermark" in data or not partial:
+        val = data.get("source_watermark", True)
+        if not isinstance(val, bool):
+            raise AutoClipError(422, "source_watermark must be true or false.")
+        out["source_watermark"] = val
+
+    if "webhook_url" in data or not partial:
+        out["webhook_url"] = validate_webhook_url(data.get("webhook_url"))
+
+    return out
+
+
+def _post_webhook_sync(webhook_url: str, payload: Dict[str, Any]) -> None:
+    """Deliver post-render notification to Discord / n8n / Make / custom HTTPS webhook."""
+    parsed = urllib.parse.urlparse(webhook_url)
+    host = (parsed.hostname or "").strip().lower()
+    # DNS resolution SSRF check right before connecting
+    for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM):
+        addr = info[4][0]
+        ip_obj = ipaddress.ip_address(addr)
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_reserved
+            or ip_obj.is_multicast
+        ):
+            raise ValueError("Blocked webhook destination IP.")
+
+    is_discord = host in {"discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"} and "/api/webhooks/" in parsed.path
+    if is_discord:
+        clips = payload.get("clips") or []
+        embeds = []
+        for idx, clip in enumerate(clips[:5], 1):
+            hashtags_str = " ".join(f"#{h.lstrip('#')}" for h in (clip.get("hashtags") or []))
+            desc_parts = []
+            if clip.get("caption"):
+                desc_parts.append(str(clip["caption"]))
+            if hashtags_str:
+                desc_parts.append(hashtags_str)
+            if clip.get("download_url"):
+                desc_parts.append(f"\n[MP4 direkt herunterladen]({clip['download_url']})")
+            embeds.append(
+                {
+                    "title": f"Clip #{idx}: {clip.get('title') or 'Neuer Clip'}",
+                    "url": clip.get("task_url") or payload.get("task_url"),
+                    "description": "\n\n".join(desc_parts)[:3800],
+                    "color": 0x22C55E,
+                }
+            )
+        channel_label = payload.get("source_channel") or "YouTube-Kanal"
+        body: Dict[str, Any] = {
+            "content": f"🎬 **{len(clips)} neue Clips fertig** aus **{channel_label}** ({payload.get('video_title') or 'Neuer Upload'})!",
+            "embeds": embeds,
+        }
+    else:
+        body = payload
+
+    resp = requests.post(
+        webhook_url,
+        json=body,
+        headers={"User-Agent": "SupoClip-Workflow-Webhook/1.0"},
+        timeout=(8, 15),
+    )
+    resp.raise_for_status()
 
 
 class AutoClipService:
@@ -86,6 +318,28 @@ class AutoClipService:
         self.db = db
         self.config = config or get_config()
         self.queue_adapter = queue_adapter or JobQueue
+
+    # ------------------------------------------------------------------
+    # Zero-Key Channel Preview & Search
+    # ------------------------------------------------------------------
+
+    async def preview_channel(self, query: str) -> Dict[str, Any]:
+        cleaned = (query or "").strip()
+        if not cleaned:
+            raise AutoClipError(422, "Enter a YouTube @handle, channel name, or link.")
+        if len(cleaned) > 500:
+            raise AutoClipError(422, "Query is too long.")
+        try:
+            resolved, candidates = await run_in_thread(preview_channel_query, cleaned)
+        except ChannelResolutionError as exc:
+            raise AutoClipError(422, str(exc)) from exc
+        except ChannelFeedError as exc:
+            raise AutoClipError(502, str(exc)) from exc
+
+        return {
+            "channel": _serialize_resolved_channel(resolved, max_videos=6),
+            "candidates": [_serialize_candidate(c) for c in candidates],
+        }
 
     # ------------------------------------------------------------------
     # Workflows CRUD
@@ -113,15 +367,33 @@ class AutoClipService:
         return [_public_workflow(row) for row in rows]
 
     async def create_workflow(
-        self, user_id: str, team_id: Optional[str], channel_url: str
+        self,
+        user_id: str,
+        team_id: Optional[str],
+        channel_url: str,
+        options: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         raw = (channel_url or "").strip()
         if not raw:
-            raise AutoClipError(422, "Enter a YouTube channel link.")
+            raise AutoClipError(422, "Enter a YouTube @handle, channel name, or link.")
         if len(raw) > 500:
             raise AutoClipError(422, "That channel link is too long.")
+
+        opts = _parse_workflow_options(options or {}, partial=False)
+        clip_latest_now = bool((options or {}).get("clip_latest_now", False))
+
         try:
-            resolved = await run_in_thread(resolve_channel, raw)
+            resolved = await run_in_thread(
+                lambda: resolve_channel(raw, include_page_metadata=True)
+            )
+        except TypeError:
+            # Compatibility if tests monkeypatch resolve_channel(raw) with 1 arg
+            try:
+                resolved = await run_in_thread(resolve_channel, raw)
+            except ChannelResolutionError as exc:
+                raise AutoClipError(422, str(exc)) from exc
+            except ChannelFeedError as exc:
+                raise AutoClipError(502, str(exc)) from exc
         except ChannelResolutionError as exc:
             raise AutoClipError(422, str(exc)) from exc
         except ChannelFeedError as exc:
@@ -129,24 +401,48 @@ class AutoClipService:
 
         now = datetime.now(timezone.utc)
         newest = resolved.entries[0] if resolved.entries else None
+        canonical_url = getattr(resolved, "channel_url", None) or (
+            raw if "://" in raw else f"https://www.youtube.com/channel/{resolved.channel_id}"
+        )
+
         row = AutoClipWorkflow(
             user_id=user_id,
             team_id=team_id,
-            channel_url=raw,
+            channel_url=canonical_url[:500],
             channel_id=resolved.channel_id,
             channel_title=resolved.channel_title,
+            channel_handle=getattr(resolved, "channel_handle", None),
+            channel_avatar_url=getattr(resolved, "avatar_url", None),
+            subscriber_text=getattr(resolved, "subscriber_text", None),
             enabled=True,
-            # Seed the marker so existing uploads are never clipped as backlog.
-            # A channel without videos yet seeds with the creation time, so its
-            # first upload does count as new.
+            publish_mode=opts["publish_mode"],
+            schedule_interval_minutes=opts["schedule_interval_minutes"],
+            initial_delay_minutes=opts["initial_delay_minutes"],
+            max_clips_to_publish=opts["max_clips_to_publish"],
+            target_account_ids=opts["target_account_ids"],
+            clip_length=opts["clip_length"],
+            caption_template=opts["caption_template"],
+            add_subtitles=opts["add_subtitles"],
+            source_watermark=opts["source_watermark"],
+            webhook_url=opts["webhook_url"],
             last_video_id=newest.video_id if newest else None,
             last_video_published_at=(newest.published_at if newest else now),
+            last_checked_at=now,
         )
         self.db.add(row)
         await self.db.commit()
         await self.db.refresh(row)
+
+        if clip_latest_now and newest is not None:
+            await self._clip_entry(row, newest)
+            await self.db.commit()
+            await self.db.refresh(row)
+
         logger.info(
-            "Auto-clip workflow %s watches channel %s", row.id, resolved.channel_id
+            "Auto-clip workflow %s watches channel %s (publish_mode=%s)",
+            row.id,
+            resolved.channel_id,
+            row.publish_mode,
         )
         return _public_workflow(row)
 
@@ -165,14 +461,40 @@ class AutoClipService:
             raise AutoClipError(404, "Workflow not found.")
         return row
 
-    async def set_enabled(
-        self, workflow_id: str, user_id: str, team_id: Optional[str], enabled: bool
+    async def update_workflow(
+        self,
+        workflow_id: str,
+        user_id: str,
+        team_id: Optional[str],
+        data: Dict[str, Any],
     ) -> Dict[str, Any]:
         row = await self._get_owned(workflow_id, user_id, team_id)
-        row.enabled = bool(enabled)
+        updated_any = False
+
+        if "enabled" in data:
+            if not isinstance(data["enabled"], bool):
+                raise AutoClipError(422, "enabled must be true or false.")
+            row.enabled = data["enabled"]
+            updated_any = True
+
+        opts = _parse_workflow_options(data, partial=True)
+        for key, val in opts.items():
+            setattr(row, key, val)
+            updated_any = True
+
+        if not updated_any:
+            raise AutoClipError(422, "No valid workflow fields provided.")
+
         await self.db.commit()
         await self.db.refresh(row)
         return _public_workflow(row)
+
+    async def set_enabled(
+        self, workflow_id: str, user_id: str, team_id: Optional[str], enabled: bool
+    ) -> Dict[str, Any]:
+        return await self.update_workflow(
+            workflow_id, user_id, team_id, {"enabled": bool(enabled)}
+        )
 
     async def delete_workflow(
         self, workflow_id: str, user_id: str, team_id: Optional[str]
@@ -180,6 +502,98 @@ class AutoClipService:
         row = await self._get_owned(workflow_id, user_id, team_id)
         await self.db.delete(row)
         await self.db.commit()
+
+    async def check_workflow_now(
+        self, workflow_id: str, user_id: str, team_id: Optional[str]
+    ) -> Dict[str, Any]:
+        """Trigger an immediate live feed check for one workflow and return recent uploads."""
+        row = await self._get_owned(workflow_id, user_id, team_id)
+        try:
+            title, entries = await run_in_thread(fetch_channel_feed, row.channel_id)
+        except ChannelFeedError as exc:
+            row.last_checked_at = datetime.now(timezone.utc)
+            row.last_error = _trim_error(str(exc))
+            await self.db.commit()
+            await self.db.refresh(row)
+            raise AutoClipError(502, str(exc)) from exc
+
+        if title and not row.channel_title:
+            row.channel_title = title
+
+        # Backfill avatar/handle once for older workflows created before rich previews
+        if not getattr(row, "channel_avatar_url", None):
+            try:
+                resolved = await run_in_thread(
+                    lambda: resolve_channel(row.channel_id, include_page_metadata=True)
+                )
+                if resolved.avatar_url:
+                    row.channel_avatar_url = resolved.avatar_url
+                if resolved.channel_handle and not row.channel_handle:
+                    row.channel_handle = resolved.channel_handle
+                if resolved.subscriber_text and not row.subscriber_text:
+                    row.subscriber_text = resolved.subscriber_text
+            except Exception:
+                pass
+
+        outcome = await self._check_workflow(row, preloaded_entries=entries)
+        await self.db.refresh(row)
+        return {
+            "workflow": _public_workflow(row),
+            "outcome": outcome,
+            "recent_videos": [_serialize_entry(e) for e in entries[:8]],
+        }
+
+    async def clip_video_now(
+        self,
+        workflow_id: str,
+        user_id: str,
+        team_id: Optional[str],
+        video_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Immediately queue a specific upload (or the latest upload) using this workflow's settings."""
+        row = await self._get_owned(workflow_id, user_id, team_id)
+        try:
+            _title, entries = await run_in_thread(fetch_channel_feed, row.channel_id)
+        except ChannelFeedError as exc:
+            raise AutoClipError(502, str(exc)) from exc
+
+        target_entry: Optional[ChannelFeedEntry] = None
+        cleaned_vid = (video_id or "").strip()
+        if cleaned_vid:
+            for item in entries:
+                if item.video_id == cleaned_vid:
+                    target_entry = item
+                    break
+            if target_entry is None:
+                target_entry = ChannelFeedEntry(
+                    video_id=cleaned_vid[:32],
+                    title=cleaned_vid,
+                    published_at=datetime.now(timezone.utc),
+                )
+        elif entries:
+            target_entry = entries[0]
+
+        if target_entry is None:
+            raise AutoClipError(422, "This channel has no public uploads to clip yet.")
+
+        prev_vid = row.last_video_id
+        prev_pub = row.last_video_published_at
+        status = await self._clip_entry(row, target_entry, update_marker=False)
+        # Only advance marker forward if target_entry is newer than existing marker
+        if prev_pub is None or target_entry.published_at >= prev_pub:
+            row.last_video_id = target_entry.video_id
+            row.last_video_published_at = target_entry.published_at
+        else:
+            row.last_video_id = prev_vid
+            row.last_video_published_at = prev_pub
+        row.last_triggered_at = datetime.now(timezone.utc)
+        await self.db.commit()
+        await self.db.refresh(row)
+        return {
+            "workflow": _public_workflow(row),
+            "status": status,
+            "video": _serialize_entry(target_entry),
+        }
 
     # ------------------------------------------------------------------
     # The cron pass
@@ -208,19 +622,25 @@ class AutoClipService:
                 summary[key] += outcome.get(key, 0)
         return summary
 
-    async def _check_workflow(self, row: Any) -> Dict[str, int]:
+    async def _check_workflow(
+        self,
+        row: Any,
+        *,
+        preloaded_entries: Optional[List[ChannelFeedEntry]] = None,
+    ) -> Dict[str, int]:
         row.last_checked_at = datetime.now(timezone.utc)
         outcome = {"clipped": 0, "skipped": 0, "failed": 0, "limited": 0}
-        try:
-            _title, entries = await run_in_thread(fetch_channel_feed, row.channel_id)
-        except ChannelFeedError as exc:
-            row.last_error = _trim_error(str(exc))
-            await self.db.commit()
-            return outcome
+        if preloaded_entries is not None:
+            entries = preloaded_entries
+        else:
+            try:
+                _title, entries = await run_in_thread(fetch_channel_feed, row.channel_id)
+            except ChannelFeedError as exc:
+                row.last_error = _trim_error(str(exc))
+                await self.db.commit()
+                return outcome
 
         if row.last_video_id is None and row.last_video_published_at is None:
-            # Never seeded: record what the channel has now and clip nothing,
-            # so the backlog stays untouched.
             if entries:
                 row.last_video_id = entries[0].video_id
                 row.last_video_published_at = entries[0].published_at
@@ -235,17 +655,18 @@ class AutoClipService:
             result = await self._clip_entry(row, entry)
             outcome[result] += 1
             if result == "limited":
-                # Out of minutes: keep the marker so the upload is clipped
-                # when the allowance resets instead of being dropped.
                 break
         await self.db.commit()
         return outcome
 
-    async def _clip_entry(self, row: Any, entry: ChannelFeedEntry) -> str:
-        """Clip one upload. Returns clipped | skipped | failed | limited.
-
-        The marker advances unless the video should be retried later (limited).
-        """
+    async def _clip_entry(
+        self,
+        row: Any,
+        entry: ChannelFeedEntry,
+        *,
+        update_marker: bool = True,
+    ) -> str:
+        """Clip one upload. Returns clipped | skipped | failed | limited."""
         url = f"https://www.youtube.com/watch?v={entry.video_id}"
         try:
             source_key = await source_key_for_url(self.db, row.user_id, url)
@@ -254,9 +675,8 @@ class AutoClipService:
                     self.db, row.user_id, source_key, team_id=row.team_id
                 )
                 if active is not None:
-                    # The workspace already processes this video (e.g. the user
-                    # queued it by hand). Count it as handled.
-                    self._advance(row, entry)
+                    if update_marker:
+                        self._advance(row, entry)
                     return "skipped"
 
             task_service = TaskService(self.db)
@@ -264,14 +684,15 @@ class AutoClipService:
                 duration = await task_service.video_service.measure_source_duration(
                     url, row.user_id
                 )
-            except Exception as exc:  # noqa: BLE001 - an unmeasurable video is dead
+            except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "Auto-clip could not measure %s (%s)", entry.video_id, exc
                 )
                 row.last_error = _trim_error(
                     f"Could not read the duration of “{entry.title or entry.video_id}”."
                 )
-                self._advance(row, entry)
+                if update_marker:
+                    self._advance(row, entry)
                 return "failed"
 
             try:
@@ -295,8 +716,9 @@ class AutoClipService:
                 processing_mode=self.config.default_processing_mode,
                 team_id=row.team_id,
             )
-            await self._enqueue_task(task_id, url, row.user_id, source_key)
-            self._advance(row, entry)
+            await self._enqueue_task(task_id, url, row.user_id, source_key, row=row)
+            if update_marker:
+                self._advance(row, entry)
             row.videos_clipped = int(row.videos_clipped or 0) + 1
             row.last_error = None
             logger.info(
@@ -306,36 +728,86 @@ class AutoClipService:
                 entry.video_id,
             )
             return "clipped"
-        except Exception as exc:  # noqa: BLE001 - one bad upload must not block the next
+        except Exception as exc:  # noqa: BLE001
             logger.exception(
                 "Auto-clip workflow %s failed on video %s", row.id, entry.video_id
             )
             row.last_error = _trim_error(
                 f"Could not clip “{entry.title or entry.video_id}”: {exc}"
             )
-            self._advance(row, entry)
+            if update_marker:
+                self._advance(row, entry)
             return "failed"
 
     async def _enqueue_task(
-        self, task_id: str, url: str, user_id: str, source_key: Optional[str]
+        self,
+        task_id: str,
+        url: str,
+        user_id: str,
+        source_key: Optional[str],
+        *,
+        row: Optional[Any] = None,
     ) -> None:
-        """Queue the task the same way the create-task route does."""
+        """Queue the task with all workflow style, watermark & post-render scheduling settings."""
         processing_mode = self.config.default_processing_mode
         processing_job_id = f"{task_id}:{secrets.token_hex(16)}"
-        await TaskRepository.save_source_metadata(
-            self.db,
-            task_id,
-            {
-                "processing_job_id": processing_job_id,
-                "clip_length": "auto",
-                "enqueued_at": datetime.now(timezone.utc).isoformat(),
-                "url": url,
-                "source_type": "youtube",
-                "output_format": "vertical",
-                "add_subtitles": True,
-                **({"source_key": source_key} if source_key else {}),
-            },
+
+        clip_length = getattr(row, "clip_length", None) or "auto"
+        if clip_length not in CLIP_DURATIONS:
+            clip_length = "auto"
+        caption_template = getattr(row, "caption_template", None) or "default"
+        if caption_template not in ALL_CAPTION_TEMPLATES:
+            caption_template = "default"
+        add_subtitles = bool(getattr(row, "add_subtitles", True))
+        source_watermark = bool(getattr(row, "source_watermark", True))
+        source_channel = (
+            getattr(row, "channel_title", None)
+            or getattr(row, "channel_handle", None)
+            or None
         )
+        publish_mode = getattr(row, "publish_mode", None) or "off"
+        schedule_interval = int(getattr(row, "schedule_interval_minutes", 120) or 120)
+        initial_delay = int(getattr(row, "initial_delay_minutes", 0) or 0)
+        max_clips = int(
+            getattr(row, "max_clips_to_publish", 3)
+            if getattr(row, "max_clips_to_publish", None) is not None
+            else 3
+        )
+        raw_accounts = getattr(row, "target_account_ids", None)
+        target_account_ids = (
+            [str(x) for x in raw_accounts if isinstance(x, str) and x.strip()]
+            if isinstance(raw_accounts, list)
+            else []
+        )
+        webhook_url = getattr(row, "webhook_url", None)
+
+        meta: Dict[str, Any] = {
+            "processing_job_id": processing_job_id,
+            "clip_length": clip_length,
+            "caption_template": caption_template,
+            "enqueued_at": datetime.now(timezone.utc).isoformat(),
+            "url": url,
+            "source_type": "youtube",
+            "output_format": "vertical",
+            "add_subtitles": add_subtitles,
+            "source_watermark": source_watermark,
+            **({"source_channel": source_channel} if source_channel else {}),
+            **({"source_key": source_key} if source_key else {}),
+        }
+        if row is not None and getattr(row, "id", None):
+            meta.update(
+                {
+                    "auto_clip_workflow_id": row.id,
+                    "auto_publish_mode": publish_mode,
+                    "auto_schedule_interval_minutes": schedule_interval,
+                    "auto_initial_delay_minutes": initial_delay,
+                    "auto_max_clips_to_publish": max_clips,
+                    "auto_target_account_ids": target_account_ids,
+                    **({"auto_webhook_url": webhook_url} if webhook_url else {}),
+                }
+            )
+
+        await TaskRepository.save_source_metadata(self.db, task_id, meta)
         await self.queue_adapter.enqueue_processing_job(
             "process_video_task",
             processing_mode,
@@ -346,12 +818,12 @@ class AutoClipService:
             None,  # font_family
             None,  # font_size
             None,  # font_color
-            "default",  # caption_template
+            caption_template,
             processing_mode,
-            "vertical",  # output_format
-            True,  # add_subtitles
+            "vertical",
+            add_subtitles,
             None,  # cleanup_settings
-            "auto",  # clip_length
+            clip_length,
             _job_id=processing_job_id,
         )
 
@@ -360,3 +832,167 @@ class AutoClipService:
         row.last_video_id = entry.video_id
         row.last_video_published_at = entry.published_at
         row.last_triggered_at = datetime.now(timezone.utc)
+
+
+async def run_post_task_workflow_actions(
+    db: AsyncSession,
+    *,
+    task_id: str,
+    user_id: str,
+    team_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Execute post-render auto-scheduling/publishing and/or zero-setup webhook delivery."""
+    meta = await TaskRepository.load_source_metadata(db, task_id)
+    if not isinstance(meta, dict):
+        return {"ran": False}
+
+    workflow_id = meta.get("auto_clip_workflow_id")
+    publish_mode = str(meta.get("auto_publish_mode") or "off").strip().lower()
+    schedule_interval = int(meta.get("auto_schedule_interval_minutes") or 120)
+    initial_delay = int(meta.get("auto_initial_delay_minutes") or 0)
+    max_clips = int(
+        meta["auto_max_clips_to_publish"]
+        if "auto_max_clips_to_publish" in meta and meta["auto_max_clips_to_publish"] is not None
+        else 3
+    )
+    target_account_ids = meta.get("auto_target_account_ids") or []
+    webhook_url = meta.get("auto_webhook_url")
+    source_channel = meta.get("watermark_text") or meta.get("source_channel")
+
+    # Refresh live settings from the workflow row if it still exists (so edits made
+    # while the video was rendering take effect immediately).
+    workflow_row = None
+    if isinstance(workflow_id, str) and workflow_id:
+        workflow_row = (
+            await db.execute(
+                select(AutoClipWorkflow).where(AutoClipWorkflow.id == workflow_id)
+            )
+        ).scalar_one_or_none()
+        if workflow_row is not None:
+            publish_mode = str(workflow_row.publish_mode or "off").strip().lower()
+            schedule_interval = int(workflow_row.schedule_interval_minutes or 120)
+            initial_delay = int(workflow_row.initial_delay_minutes or 0)
+            max_clips = int(
+                workflow_row.max_clips_to_publish
+                if workflow_row.max_clips_to_publish is not None
+                else 3
+            )
+            target_account_ids = list(workflow_row.target_account_ids or [])
+            webhook_url = workflow_row.webhook_url
+            source_channel = (
+                source_channel
+                or workflow_row.channel_title
+                or workflow_row.channel_handle
+            )
+
+    if publish_mode == "off" and not webhook_url:
+        return {"ran": False}
+
+    all_clips = await ClipRepository.get_clips_by_task(db, task_id)
+    if not all_clips:
+        return {"ran": False, "reason": "no_clips"}
+
+    # Sort clips by viral score descending (best clips first), then clip_order
+    sorted_clips = sorted(
+        all_clips,
+        key=lambda c: (
+            -(float(c.get("viral_score") or 0.0)),
+            int(c.get("clip_order") if c.get("clip_order") is not None else 999999),
+        ),
+    )
+    selected_clips = sorted_clips[:max_clips] if max_clips > 0 else sorted_clips
+    selected_clip_ids = [c["id"] for c in selected_clips]
+
+    summary: Dict[str, Any] = {"ran": True, "selected_clips": len(selected_clip_ids)}
+
+    # 1) Automatic Social / Buffer Publishing or Staggered Scheduling
+    if publish_mode in {"scheduled", "immediate"} and selected_clip_ids:
+        try:
+            from .social_service import SocialService
+
+            social = SocialService(db, get_config())
+            pub_res = await social.auto_publish_clips(
+                user_id,
+                task_id=task_id,
+                clip_ids=selected_clip_ids,
+                social_account_ids=target_account_ids or None,
+                mode="staggered" if publish_mode == "scheduled" else "now",
+                interval_minutes=schedule_interval,
+                initial_delay_minutes=initial_delay if publish_mode == "scheduled" else 0,
+                team_id=team_id,
+            )
+            summary["social"] = {
+                "posts_created": pub_res.get("total_posts", 0),
+                "first_scheduled_for": pub_res.get("first_scheduled_for"),
+                "last_scheduled_for": pub_res.get("last_scheduled_for"),
+            }
+            logger.info(
+                "Workflow %s auto-published %s posts for task %s (mode=%s)",
+                workflow_id,
+                pub_res.get("total_posts", 0),
+                task_id,
+                publish_mode,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Workflow %s auto-publish failed on task %s: %s",
+                workflow_id,
+                task_id,
+                exc,
+            )
+            summary["social_error"] = str(exc)
+            if workflow_row is not None:
+                workflow_row.last_error = _trim_error(f"Auto-Post Hinweis: {exc}")
+                await db.commit()
+
+    # 2) Zero-Setup HTTPS Webhook (Discord / n8n / Make / Telegram — no OAuth needed)
+    if isinstance(webhook_url, str) and webhook_url.strip():
+        try:
+            from .social_caption_service import fallback_social_post_metadata
+
+            cfg = get_config()
+            base_url = (cfg.app_base_url or "").rstrip("/")
+            task_row = await TaskRepository.get_task_by_id(db, task_id)
+            task_url = f"{base_url}/tasks/{task_id}" if base_url else None
+
+            webhook_clips = []
+            for clip in selected_clips:
+                draft = fallback_social_post_metadata(
+                    clip,
+                    **({"source_channel": source_channel} if source_channel else {}),
+                )
+                webhook_clips.append(
+                    {
+                        "clip_id": clip["id"],
+                        "title": draft.get("title") or clip.get("title"),
+                        "caption": draft.get("caption"),
+                        "hashtags": draft.get("hashtags") or [],
+                        "duration": clip.get("duration"),
+                        "viral_score": clip.get("viral_score"),
+                        "task_url": task_url,
+                    }
+                )
+
+            payload = {
+                "event": "supoclip.workflow.clips_ready",
+                "workflow_id": workflow_id,
+                "task_id": task_id,
+                "task_url": task_url,
+                "source_channel": source_channel,
+                "source_url": meta.get("url"),
+                "video_title": (task_row or {}).get("title"),
+                "publish_mode": publish_mode,
+                "clips": webhook_clips,
+            }
+            await run_in_thread(_post_webhook_sync, webhook_url.strip(), payload)
+            summary["webhook"] = "delivered"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Workflow %s webhook delivery failed for task %s: %s",
+                workflow_id,
+                task_id,
+                exc,
+            )
+            summary["webhook_error"] = str(exc)
+
+    return summary

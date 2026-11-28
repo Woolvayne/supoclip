@@ -516,9 +516,43 @@ class AutoClipWorkflow(Base):
     channel_url: Mapped[str] = mapped_column(String(500), nullable=False)
     channel_id: Mapped[str] = mapped_column(String(64), nullable=False)
     channel_title: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    channel_handle: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    channel_avatar_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    subscriber_text: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=sql_text("true")
     )
+    # Publishing & scheduling options per workflow:
+    # publish_mode: "off" (clips only) | "scheduled" (staggered queue) | "immediate" (post right away)
+    publish_mode: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="off", server_default=sql_text("'off'")
+    )
+    schedule_interval_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=120, server_default=sql_text("120")
+    )
+    initial_delay_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    max_clips_to_publish: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default=sql_text("3")
+    )
+    target_account_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
+    )
+    clip_length: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="auto", server_default=sql_text("'auto'")
+    )
+    caption_template: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default=sql_text("'default'")
+    )
+    add_subtitles: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sql_text("true")
+    )
+    source_watermark: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sql_text("true")
+    )
+    # Optional zero-setup webhook (Discord / Telegram / n8n / Make) requiring no OAuth or Google account
+    webhook_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # Newest video seen so far. NULL means "not seeded yet": the first check
     # records what the channel already has instead of clipping its backlog.
     last_video_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)

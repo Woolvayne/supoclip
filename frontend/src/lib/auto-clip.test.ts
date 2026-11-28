@@ -1,60 +1,82 @@
 import { describe, expect, it } from "vitest";
 
-import { normalizeChannelInput, workflowLabel, type AutoClipWorkflow } from "./auto-clip";
+import {
+  formatCompactViews,
+  formatScheduleMinutes,
+  isChannelQueryReady,
+  looksLikeChannelInput,
+  workflowTitle,
+} from "./auto-clip";
 
-describe("normalizeChannelInput", () => {
-  it("trims the paste", () => {
-    expect(normalizeChannelInput("  https://www.youtube.com/@MrBeast  ")).toBe(
-      "https://www.youtube.com/@MrBeast",
-    );
+describe("looksLikeChannelInput", () => {
+  it("accepts the forms the backend resolver handles directly", () => {
+    expect(looksLikeChannelInput("https://www.youtube.com/@mkbhd")).toBe(true);
+    expect(looksLikeChannelInput("https://youtube.com/channel/UCBJycsmduvYEL83R_U4JriQ")).toBe(true);
+    expect(looksLikeChannelInput("https://m.youtube.com/c/SomeCreator")).toBe(true);
+    expect(looksLikeChannelInput("youtube.com/@mkbhd")).toBe(true);
+    expect(looksLikeChannelInput("@mkbhd")).toBe(true);
+    expect(looksLikeChannelInput("UCBJycsmduvYEL83R_U4JriQ")).toBe(true);
   });
 
-  it("completes a bare handle", () => {
-    expect(normalizeChannelInput("@MrBeast")).toBe("https://www.youtube.com/@MrBeast");
-  });
-
-  it("completes a host without a scheme", () => {
-    expect(normalizeChannelInput("www.youtube.com/@MrBeast")).toBe(
-      "https://www.youtube.com/@MrBeast",
-    );
-  });
-
-  it("leaves full URLs alone", () => {
-    expect(
-      normalizeChannelInput("https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw"),
-    ).toBe("https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw");
-  });
-
-  it("returns empty for a blank paste", () => {
-    expect(normalizeChannelInput("   ")).toBe("");
+  it("rejects non-YouTube URLs", () => {
+    expect(looksLikeChannelInput("")).toBe(false);
+    expect(looksLikeChannelInput("   ")).toBe(false);
+    expect(looksLikeChannelInput("https://vimeo.com/12345")).toBe(false);
+    expect(looksLikeChannelInput("ftp://www.youtube.com/@mkbhd")).toBe(false);
   });
 });
 
-describe("workflowLabel", () => {
-  const workflow: AutoClipWorkflow = {
-    id: "wf-1",
-    channel_url: "https://www.youtube.com/@MrBeast",
-    channel_id: "UCuAXFkgsw1L7xaCfnd5JJOw",
-    channel_title: "MrBeast",
-    enabled: true,
-    last_checked_at: null,
-    last_triggered_at: null,
-    videos_clipped: 0,
-    last_error: null,
-    created_at: null,
-  };
-
-  it("prefers the channel title", () => {
-    expect(workflowLabel(workflow)).toBe("MrBeast");
+describe("isChannelQueryReady", () => {
+  it("accepts bare handles without @, channel names, and YouTube URLs", () => {
+    expect(isChannelQueryReady("MrBeast")).toBe(true);
+    expect(isChannelQueryReady("Linus Tech Tips")).toBe(true);
+    expect(isChannelQueryReady("@mkbhd")).toBe(true);
+    expect(isChannelQueryReady("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(true);
   });
 
-  it("falls back to the handle", () => {
-    expect(workflowLabel({ ...workflow, channel_title: null })).toBe("@MrBeast");
+  it("rejects empty inputs and non-YouTube URLs", () => {
+    expect(isChannelQueryReady("")).toBe(false);
+    expect(isChannelQueryReady("a")).toBe(false);
+    expect(isChannelQueryReady("https://vimeo.com/12345")).toBe(false);
   });
+});
 
-  it("falls back to the URL when nothing else fits", () => {
+describe("workflowTitle", () => {
+  it("prefers the feed title and falls back to handle or URL path", () => {
     expect(
-      workflowLabel({ ...workflow, channel_title: null, channel_url: "https://youtube.com/x" }),
-    ).toBe("https://youtube.com/x");
+      workflowTitle({
+        channel_title: "Marques Brownlee",
+        channel_handle: "@mkbhd",
+        channel_url: "https://www.youtube.com/@mkbhd",
+        channel_id: "UCBJycsmduvYEL83R_U4JriQ",
+      }),
+    ).toBe("Marques Brownlee");
+
+    expect(
+      workflowTitle({
+        channel_title: null,
+        channel_handle: "@mkbhd",
+        channel_url: "https://www.youtube.com/channel/UCBJycsmduvYEL83R_U4JriQ",
+        channel_id: "UCBJycsmduvYEL83R_U4JriQ",
+      }),
+    ).toBe("@mkbhd");
+
+    expect(
+      workflowTitle({
+        channel_title: null,
+        channel_url: "https://www.youtube.com/@mkbhd/",
+        channel_id: "UCBJycsmduvYEL83R_U4JriQ",
+      }),
+    ).toBe("@mkbhd");
+  });
+});
+
+describe("formatScheduleMinutes & formatCompactViews", () => {
+  it("formats intervals and compact view counts cleanly", () => {
+    expect(formatScheduleMinutes(120)).toBe("2h");
+    expect(formatScheduleMinutes(45)).toBe("45m");
+    expect(formatCompactViews(1_250_000)).toBe("1.3M");
+    expect(formatCompactViews(14_200)).toBe("14.2K");
+    expect(formatCompactViews(null)).toBeNull();
   });
 });

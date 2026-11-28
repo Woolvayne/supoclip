@@ -316,3 +316,175 @@ class TestClipEntryMarker:
         assert result == "skipped"
         assert row.last_video_id == "NEW"
         assert row.videos_clipped == 0
+
+
+class TestZeroGoogleSetupPreviewAndScheduling:
+    def test_bare_handle_and_metadata_extraction(self):
+        from src.youtube_channels import (
+            extract_channel_page_metadata,
+            normalize_channel_url,
+        )
+
+        assert normalize_channel_url("MrBeast") == "https://www.youtube.com/@MrBeast"
+        assert normalize_channel_url("@mkbhd") == "https://www.youtube.com/@mkbhd"
+
+        html = """
+        <html><head>
+        <meta property="og:title" content="MrBeast - YouTube">
+        <meta property="og:image" content="https://yt3.googleusercontent.com/avatar=s900">
+        <link rel="canonical" href="https://www.youtube.com/@MrBeast">
+        <meta property="og:description" content="Subscribe for more!">
+        </head><body>
+        <script>var ytInitialData = {"subscriberCountText":{"simpleText":"330M subscribers"}};</script>
+        </body></html>
+        """
+        meta = extract_channel_page_metadata(html)
+        assert meta["channel_title"] == "MrBeast"
+        assert meta["channel_handle"] == "@MrBeast"
+        assert meta["avatar_url"] == "https://yt3.googleusercontent.com/avatar=s900"
+        assert meta["subscriber_text"] == "330M subscribers"
+
+    def test_search_youtube_channels_parses_yt_initial_data(self, monkeypatch):
+        import json as _json
+        from src.youtube_channels import search_youtube_channels
+
+        yt_data = {
+            "contents": {
+                "twoColumnSearchResultsRenderer": {
+                    "primaryContents": {
+                        "sectionListRenderer": {
+                            "contents": [
+                                {
+                                    "itemSectionRenderer": {
+                                        "contents": [
+                                            {
+                                                "channelRenderer": {
+                                                    "channelId": "UCX6OQ3DkcsbYNE6H8uQQuVA",
+                                                    "title": {"simpleText": "MrBeast"},
+                                                    "subscriberCountText": {
+                                                        "simpleText": "@MrBeast"
+                                                    },
+                                                    "videoCountText": {
+                                                        "simpleText": "330M subscribers"
+                                                    },
+                                                    "navigationEndpoint": {
+                                                        "browseEndpoint": {
+                                                            "canonicalBaseUrl": "/@MrBeast"
+                                                        }
+                                                    },
+                                                    "thumbnail": {
+                                                        "thumbnails": [
+                                                            {
+                                                                "url": "//yt3.googleusercontent.com/avatar=s176"
+                                                            }
+                                                        ]
+                                                    },
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+        fake_resp = SimpleNamespace(
+            status_code=200,
+            text=f"<script>var ytInitialData = {_json.dumps(yt_data)};</script>",
+        )
+        monkeypatch.setattr(
+            "src.youtube_channels._http_get",
+            lambda _url: fake_resp,
+        )
+
+        results = search_youtube_channels("MrBeast")
+        assert len(results) == 1
+        assert results[0].channel_id == "UCX6OQ3DkcsbYNE6H8uQQuVA"
+        assert results[0].channel_title == "MrBeast"
+        assert results[0].channel_handle == "@MrBeast"
+        assert results[0].avatar_url == "https://yt3.googleusercontent.com/avatar=s176"
+        assert results[0].subscriber_text == "330M subscribers"
+
+    def test_validate_webhook_url_blocks_ssrf_and_accepts_https(self):
+        from src.services.auto_clip_service import AutoClipError, validate_webhook_url
+
+        assert validate_webhook_url(None) is None
+        assert validate_webhook_url("   ") is None
+        assert (
+            validate_webhook_url("https://discord.com/api/webhooks/123/abc")
+            == "https://discord.com/api/webhooks/123/abc"
+        )
+        with pytest.raises(AutoClipError):
+            validate_webhook_url("http://discord.com/api/webhooks/123/abc")
+        with pytest.raises(AutoClipError):
+            validate_webhook_url("https://127.0.0.1/hook")
+        with pytest.raises(AutoClipError):
+            validate_webhook_url("https://192.168.1.10/hook")
+        with pytest.raises(AutoClipError):
+            validate_webhook_url("https://localhost/hook")
+
+    @pytest.mark.asyncio
+    async def test_post_task_workflow_actions_schedules_staggered_posts(self, monkeypatch):
+        from src.services.auto_clip_service import run_post_task_workflow_actions
+
+        db = MagicMock()
+        scalar_result = MagicMock()
+        scalar_result.scalar_one_or_none.return_value = None
+        db.execute = AsyncMock(return_value=scalar_result)
+
+        monkeypatch.setattr(
+            "src.services.auto_clip_service.TaskRepository.load_source_metadata",
+            AsyncMock(
+                return_value={
+                    "auto_clip_workflow_id": "wf-1",
+                    "auto_publish_mode": "scheduled",
+                    "auto_schedule_interval_minutes": 180,
+                    "auto_initial_delay_minutes": 30,
+                    "auto_max_clips_to_publish": 2,
+                    "auto_target_account_ids": ["acc-buffer-1"],
+                    "source_channel": "Marques Brownlee",
+                }
+            ),
+        )
+        monkeypatch.setattr(
+            "src.services.auto_clip_service.ClipRepository.get_clips_by_task",
+            AsyncMock(
+                return_value=[
+                    {"id": "clip-low", "viral_score": 7.1, "clip_order": 1, "title": "A"},
+                    {"id": "clip-top", "viral_score": 9.6, "clip_order": 2, "title": "B"},
+                    {"id": "clip-mid", "viral_score": 8.4, "clip_order": 3, "title": "C"},
+                ]
+            ),
+        )
+
+        auto_publish_mock = AsyncMock(
+            return_value={
+                "total_posts": 2,
+                "first_scheduled_for": "2026-11-28T13:00:00+00:00",
+                "last_scheduled_for": "2026-11-28T16:00:00+00:00",
+            }
+        )
+        fake_social_cls = MagicMock(
+            return_value=MagicMock(auto_publish_clips=auto_publish_mock)
+        )
+        monkeypatch.setattr(
+            "src.services.social_service.SocialService",
+            fake_social_cls,
+        )
+
+        summary = await run_post_task_workflow_actions(
+            db, task_id="task-42", user_id="user-1", team_id=None
+        )
+
+        assert summary["ran"] is True
+        assert summary["selected_clips"] == 2
+        assert summary["social"]["posts_created"] == 2
+        call_kwargs = auto_publish_mock.await_args.kwargs
+        assert call_kwargs["clip_ids"] == ["clip-top", "clip-mid"]
+        assert call_kwargs["social_account_ids"] == ["acc-buffer-1"]
+        assert call_kwargs["mode"] == "staggered"
+        assert call_kwargs["interval_minutes"] == 180
+        assert call_kwargs["initial_delay_minutes"] == 30
+

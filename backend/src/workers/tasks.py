@@ -167,6 +167,22 @@ async def process_video_task(
             )
 
             logger.info(f"Task {task_id} completed successfully")
+            if isinstance(result, dict) and result.get("status") == "completed":
+                try:
+                    from ..services.auto_clip_service import run_post_task_workflow_actions
+
+                    await run_post_task_workflow_actions(
+                        db,
+                        task_id=task_id,
+                        user_id=user_id,
+                        team_id=task_team_id,
+                    )
+                except Exception as post_exc:  # noqa: BLE001
+                    logger.warning(
+                        "Post-task workflow actions failed for task %s: %s",
+                        task_id,
+                        post_exc,
+                    )
             return result
 
         except TaskRunBusy:

@@ -8,7 +8,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   ExternalLink,
+  ListOrdered,
   Loader2,
   Play,
   RefreshCw,
@@ -30,11 +32,13 @@ import {
   type ChannelPreview,
   type ChannelSearchCandidate,
   type ChannelVideoPreview,
+  type WorkflowCheckMode,
   type WorkflowClipLength,
   type WorkflowPublishMode,
   formatCompactViews,
   formatScheduleMinutes,
   isChannelQueryReady,
+  normalizeClockTimeInput,
   workflowTitle,
 } from "@/lib/auto-clip";
 import {
@@ -46,6 +50,17 @@ import {
 const SCHEDULE_INTERVAL_OPTIONS = [30, 60, 120, 240, 360, 720, 1440] as const;
 const INITIAL_DELAY_OPTIONS = [0, 15, 30, 60, 120] as const;
 const MAX_CLIPS_OPTIONS = [1, 2, 3, 5, 8, 0] as const;
+const QUICK_CLOCK_TIMES = ["08:00", "12:00", "18:00", "21:00", "23:00"] as const;
+const COMMON_TIMEZONES = [
+  "Europe/Berlin",
+  "Europe/Vienna",
+  "Europe/Zurich",
+  "UTC",
+  "America/New_York",
+  "America/Los_Angeles",
+  "Asia/Jakarta",
+  "Asia/Shanghai",
+] as const;
 
 const CAPTION_STYLE_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "default", label: "Classic Default" },
@@ -69,6 +84,9 @@ async function readResponseError(
 }
 
 interface WorkflowDraftOptions {
+  check_mode: WorkflowCheckMode;
+  check_times: string[];
+  check_timezone: string;
   publish_mode: WorkflowPublishMode;
   schedule_interval_minutes: number;
   initial_delay_minutes: number;
@@ -82,6 +100,9 @@ interface WorkflowDraftOptions {
 }
 
 const DEFAULT_DRAFT_OPTIONS: WorkflowDraftOptions = {
+  check_mode: "continuous",
+  check_times: ["21:00"],
+  check_timezone: "Europe/Berlin",
   publish_mode: "off",
   schedule_interval_minutes: 120,
   initial_delay_minutes: 0,
@@ -152,6 +173,15 @@ export default function WorkflowsPage() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
 
+  // Global check schedule across all channels (e.g. daily at 21:00 -> sequential)
+  const [globalCheckMode, setGlobalCheckMode] =
+    useState<WorkflowCheckMode>("continuous");
+  const [globalCheckTimes, setGlobalCheckTimes] = useState<string[]>(["21:00"]);
+  const [globalTimezone, setGlobalTimezone] = useState<string>("Europe/Berlin");
+  const [customTimeInput, setCustomTimeInput] = useState<string>("21:00");
+  const [savingGlobalSchedule, setSavingGlobalSchedule] = useState(false);
+  const [checkingAll, setCheckingAll] = useState(false);
+
   // New workflow form options
   const [draft, setDraft] = useState<WorkflowDraftOptions>(DEFAULT_DRAFT_OPTIONS);
   const [clipLatestNow, setClipLatestNow] = useState(false);
@@ -169,6 +199,18 @@ export default function WorkflowsPage() {
   const [editDraft, setEditDraft] = useState<WorkflowDraftOptions>(DEFAULT_DRAFT_OPTIONS);
   const [savingEditId, setSavingEditId] = useState<string | null>(null);
 
+  useEffect(() => {
+    try {
+      const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (detected) {
+        setGlobalTimezone(detected);
+        setDraft((prev) => ({ ...prev, check_timezone: detected }));
+      }
+    } catch {
+      // Fallback stays Europe/Berlin
+    }
+  }, []);
+
   const loadInitialData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -181,7 +223,27 @@ export default function WorkflowsPage() {
         throw new Error(await readResponseError(wfResp, t("loadError")));
       }
       const wfData = (await wfResp.json()) as { workflows?: AutoClipWorkflow[] };
-      setWorkflows(wfData.workflows ?? []);
+      const loaded = wfData.workflows ?? [];
+      setWorkflows(loaded);
+
+      if (loaded.length > 0) {
+        const first = loaded[0];
+        const mode = first.check_mode || "continuous";
+        const times =
+          first.check_times && first.check_times.length > 0
+            ? first.check_times
+            : ["21:00"];
+        const tz = first.check_timezone || "Europe/Berlin";
+        setGlobalCheckMode(mode);
+        setGlobalCheckTimes(times);
+        setGlobalTimezone(tz);
+        setDraft((prev) => ({
+          ...prev,
+          check_mode: mode,
+          check_times: times,
+          check_timezone: tz,
+        }));
+      }
 
       if (connResp && connResp.ok) {
         const connData = (await connResp.json()) as {
@@ -272,6 +334,91 @@ export default function WorkflowsPage() {
     void fetchPreview(target);
   }
 
+  function addGlobalTime(rawTime: string) {
+    const normalized = normalizeClockTimeInput(rawTime);
+    if (!normalized) return;
+    setGlobalCheckTimes((prev) =>
+      Array.from(new Set([...prev, normalized])).sort(),
+    );
+  }
+
+  function removeGlobalTime(target: string) {
+    setGlobalCheckTimes((prev) => {
+      const next = prev.filter((item) => item !== target);
+      return next.length > 0 ? next : ["21:00"];
+    });
+  }
+
+  async function handleSaveGlobalSchedule() {
+    setSavingGlobalSchedule(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const safeTimes =
+        globalCheckTimes.length > 0 ? globalCheckTimes : ["21:00"];
+      const response = await fetch("/api/auto-clip/schedule-all", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          check_mode: globalCheckMode,
+          check_times: safeTimes,
+          check_timezone: globalTimezone,
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(await readResponseError(response, t("loadError")));
+      }
+      const data = (await response.json()) as {
+        workflows?: AutoClipWorkflow[];
+      };
+      if (data.workflows) {
+        setWorkflows(data.workflows);
+      }
+      setDraft((prev) => ({
+        ...prev,
+        check_mode: globalCheckMode,
+        check_times: safeTimes,
+        check_timezone: globalTimezone,
+      }));
+      setNotice(t("scheduleSavedNotice"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("loadError"));
+    } finally {
+      setSavingGlobalSchedule(false);
+    }
+  }
+
+  async function handleCheckAllNow() {
+    setCheckingAll(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/auto-clip/check-all", {
+        method: "POST",
+      });
+      if (!response.ok) {
+        throw new Error(await readResponseError(response, t("loadError")));
+      }
+      const data = (await response.json()) as {
+        workflows?: AutoClipWorkflow[];
+        summary?: { checked?: number; clipped?: number };
+      };
+      if (data.workflows) {
+        setWorkflows(data.workflows);
+      }
+      setNotice(
+        t("checkAllDoneNotice", {
+          checked: data.summary?.checked ?? 0,
+          clipped: data.summary?.clipped ?? 0,
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("loadError"));
+    } finally {
+      setCheckingAll(false);
+    }
+  }
+
   async function addWorkflow(event: React.FormEvent) {
     event.preventDefault();
     const resolvedTarget =
@@ -287,6 +434,10 @@ export default function WorkflowsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           channel_url: resolvedTarget,
+          check_mode: globalCheckMode,
+          check_times:
+            globalCheckTimes.length > 0 ? globalCheckTimes : ["21:00"],
+          check_timezone: globalTimezone,
           publish_mode: draft.publish_mode,
           schedule_interval_minutes: draft.schedule_interval_minutes,
           initial_delay_minutes: draft.initial_delay_minutes,
@@ -438,6 +589,13 @@ export default function WorkflowsPage() {
     }
     setEditingId(workflow.id);
     setEditDraft({
+      check_mode: workflow.check_mode || "continuous",
+      check_times:
+        workflow.check_times && workflow.check_times.length > 0
+          ? workflow.check_times
+          : ["21:00"],
+      check_timezone:
+        workflow.check_timezone || globalTimezone || "Europe/Berlin",
       publish_mode: workflow.publish_mode || "off",
       schedule_interval_minutes: workflow.schedule_interval_minutes || 120,
       initial_delay_minutes: workflow.initial_delay_minutes || 0,
@@ -463,6 +621,12 @@ export default function WorkflowsPage() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          check_mode: editDraft.check_mode,
+          check_times:
+            editDraft.check_times.length > 0
+              ? editDraft.check_times
+              : ["21:00"],
+          check_timezone: editDraft.check_timezone || "Europe/Berlin",
           publish_mode: editDraft.publish_mode,
           schedule_interval_minutes: editDraft.schedule_interval_minutes,
           initial_delay_minutes: editDraft.initial_delay_minutes,
@@ -844,11 +1008,67 @@ export default function WorkflowsPage() {
                 {t("webhookHint")}
               </p>
             </div>
+
+            {!onToggleAdvanced ? (
+              <div className="border-t border-zinc-200 pt-3 dark:border-zinc-800">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <Clock className="h-3.5 w-3.5" />
+                  <span>{t("channelCheckOverrideLabel")}</span>
+                </label>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <select
+                    value={value.check_mode}
+                    onChange={(e) =>
+                      onChange({
+                        ...value,
+                        check_mode: e.target.value as WorkflowCheckMode,
+                      })
+                    }
+                    className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
+                  >
+                    <option value="scheduled_times">
+                      {t("checkModeScheduledTitle")}
+                    </option>
+                    <option value="continuous">
+                      {t("checkModeContinuousTitle")}
+                    </option>
+                  </select>
+                  {value.check_mode === "scheduled_times" ? (
+                    <input
+                      type="text"
+                      value={value.check_times.join(", ")}
+                      onChange={(e) => {
+                        const parsed = e.target.value
+                          .split(",")
+                          .map((part) => normalizeClockTimeInput(part))
+                          .filter((x): x is string => Boolean(x));
+                        if (parsed.length > 0) {
+                          onChange({ ...value, check_times: parsed });
+                        }
+                      }}
+                      placeholder="21:00"
+                      className="h-8 w-36 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white"
+                    />
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
     );
   }
+
+  const timezoneOptions = Array.from(
+    new Set([globalTimezone, ...COMMON_TIMEZONES]),
+  );
+  const nextScheduledIso =
+    workflows.find(
+      (wf) =>
+        wf.enabled &&
+        wf.check_mode === "scheduled_times" &&
+        wf.next_scheduled_check_at,
+    )?.next_scheduled_check_at ?? null;
 
   const canSubmit =
     !adding &&
@@ -879,6 +1099,206 @@ export default function WorkflowsPage() {
             {t("subtitle")}
           </p>
         </header>
+
+        {/* Global Daily Clock-Time Check Schedule & Sequential Queue Card */}
+        <section className="mb-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                  {t("globalScheduleTitle")}
+                </h2>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                {t("globalScheduleDesc")}
+              </p>
+            </div>
+
+            {workflows.length > 0 ? (
+              <button
+                type="button"
+                disabled={checkingAll}
+                onClick={() => void handleCheckAllNow()}
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-zinc-50 px-3.5 text-xs font-semibold text-zinc-900 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700"
+              >
+                {checkingAll ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ListOrdered className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {checkingAll ? t("checkingAllNow") : t("checkAllNow")}
+                </span>
+              </button>
+            ) : null}
+          </div>
+
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+            {(
+              [
+                {
+                  id: "scheduled_times" as const,
+                  icon: Clock,
+                  title: t("checkModeScheduledTitle"),
+                  desc: t("checkModeScheduledDesc"),
+                },
+                {
+                  id: "continuous" as const,
+                  icon: RefreshCw,
+                  title: t("checkModeContinuousTitle"),
+                  desc: t("checkModeContinuousDesc"),
+                },
+              ] as const
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const active = globalCheckMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setGlobalCheckMode(opt.id)}
+                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition ${
+                    active
+                      ? "border-zinc-950 bg-zinc-950/5 ring-1 ring-zinc-950 dark:border-white dark:bg-white/10 dark:ring-white"
+                      : "border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-950 dark:text-white">
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{opt.title}</span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    {opt.desc}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          {globalCheckMode === "scheduled_times" ? (
+            <div className="mt-4 space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/80 p-3.5 dark:border-zinc-800 dark:bg-zinc-950/60">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    {t("checkTimesLabel")}
+                  </label>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    {globalCheckTimes.map((hhmm) => (
+                      <span
+                        key={hhmm}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-zinc-950"
+                      >
+                        <Clock className="h-3 w-3" />
+                        <span>{hhmm}</span>
+                        {globalCheckTimes.length > 1 ? (
+                          <button
+                            type="button"
+                            onClick={() => removeGlobalTime(hhmm)}
+                            className="ml-0.5 opacity-75 hover:opacity-100"
+                            aria-label={`Remove ${hhmm}`}
+                          >
+                            ×
+                          </button>
+                        ) : null}
+                      </span>
+                    ))}
+
+                    <div className="inline-flex items-center gap-1.5">
+                      <input
+                        type="time"
+                        value={customTimeInput}
+                        onChange={(e) => setCustomTimeInput(e.target.value)}
+                        className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addGlobalTime(customTimeInput)}
+                        className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                      >
+                        {t("addTimeButton")}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {t("quickTimesLabel")}
+                    </span>
+                    {QUICK_CLOCK_TIMES.map((preset) => {
+                      const active = globalCheckTimes.includes(preset);
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            if (active && globalCheckTimes.length > 1) {
+                              removeGlobalTime(preset);
+                            } else if (!active) {
+                              addGlobalTime(preset);
+                            }
+                          }}
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                            active
+                              ? "border-emerald-600 bg-emerald-600 text-white"
+                              : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    {t("timezoneLabel")}
+                  </label>
+                  <select
+                    value={globalTimezone}
+                    onChange={(e) => setGlobalTimezone(e.target.value)}
+                    className="mt-1.5 h-9 w-full rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
+                  >
+                    {timezoneOptions.map((tz) => (
+                      <option key={tz} value={tz}>
+                        {tz}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {nextScheduledIso ? (
+                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  {t("nextBatchRun", { when: formatWhen(nextScheduledIso) })}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="mt-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <ListOrdered className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>{t("sequentialHint")}</span>
+            </p>
+            <button
+              type="button"
+              disabled={savingGlobalSchedule}
+              onClick={() => void handleSaveGlobalSchedule()}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+            >
+              {savingGlobalSchedule ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : null}
+              <span>
+                {savingGlobalSchedule
+                  ? t("applyingScheduleAll")
+                  : t("applyScheduleAll")}
+              </span>
+            </button>
+          </div>
+        </section>
 
         {/* Add Workflow + Live Channel Finder Card */}
         <form
@@ -1192,6 +1612,27 @@ export default function WorkflowsPage() {
 
                           {/* Status & Schedule Badges */}
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                workflow.check_mode === "scheduled_times"
+                                  ? "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                                  : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                              }`}
+                            >
+                              <Clock className="h-3 w-3" />
+                              <span>
+                                {workflow.check_mode === "scheduled_times"
+                                  ? t("badgeCheckScheduled", {
+                                      times: (
+                                        workflow.check_times?.length
+                                          ? workflow.check_times
+                                          : ["21:00"]
+                                      ).join(", "),
+                                    })
+                                  : t("badgeCheckContinuous")}
+                              </span>
+                            </span>
+
                             <span
                               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                                 workflow.publish_mode === "scheduled"

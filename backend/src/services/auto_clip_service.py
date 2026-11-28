@@ -11,11 +11,13 @@ from __future__ import annotations
 import ipaddress
 import logging
 import math
+import re
 import secrets
 import socket
 import urllib.parse
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
 from sqlalchemy import select
@@ -52,6 +54,12 @@ MAX_CLIPS_PER_CHECK = 3
 LAST_ERROR_MAX_CHARS = 500
 
 VALID_PUBLISH_MODES = {"off", "scheduled", "immediate"}
+VALID_CHECK_MODES = {"continuous", "scheduled_times"}
+DEFAULT_CHECK_TIMEZONE = "Europe/Berlin"
+DEFAULT_CHECK_TIMES = ["21:00"]
+CONTINUOUS_MIN_INTERVAL_SECONDS = 270
+SCHEDULED_WINDOW_GRACE_SECONDS = 3600
+_HHMM_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 ALL_CAPTION_TEMPLATES = set(CAPTION_TEMPLATES.keys()) | set(FX_CAPTION_TEMPLATES_DICT.keys())
 
 
@@ -100,6 +108,179 @@ def _serialize_resolved_channel(resolved: ResolvedChannel, max_videos: int = 6) 
     }
 
 
+def normalize_check_times(raw_times: Any, *, allow_empty: bool = False) -> List[str]:
+    """Validate and sort daily HH:MM strings (e.g. ['09:00', '21:00'])."""
+    if raw_times is None:
+        return [] if allow_empty else list(DEFAULT_CHECK_TIMES)
+    if isinstance(raw_times, str):
+        items = [part.strip() for part in raw_times.split(",") if part.strip()]
+    elif isinstance(raw_times, list) and all(isinstance(x, str) for x in raw_times):
+        items = [x.strip() for x in raw_times if x.strip()]
+    else:
+        raise AutoClipError(422, "check_times must be a list of HH:MM times (e.g. ['21:00']).")
+
+    cleaned: set[str] = set()
+    for item in items:
+        m = _HHMM_RE.match(item)
+        if not m:
+            raise AutoClipError(
+                422, f"Invalid clock time '{item}'. Use 24-hour HH:MM format (e.g. 21:00)."
+            )
+        cleaned.add(f"{int(m.group(1)):02d}:{int(m.group(2)):02d}")
+
+    sorted_times = sorted(cleaned)[:12]
+    if not sorted_times and not allow_empty:
+        raise AutoClipError(422, "Select at least one daily check time (e.g. 21:00).")
+    return sorted_times
+
+
+def normalize_check_timezone(raw_tz: Any) -> str:
+    """Validate an IANA timezone name, defaulting to Europe/Berlin."""
+    tz_name = str(raw_tz or DEFAULT_CHECK_TIMEZONE).strip() or DEFAULT_CHECK_TIMEZONE
+    if tz_name.upper() == "UTC":
+        return "UTC"
+    try:
+        ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, KeyError, ValueError) as exc:
+        raise AutoClipError(422, f"Unknown timezone '{tz_name}'.") from exc
+    return tz_name
+
+
+def _safe_zoneinfo(tz_name: Optional[str]):
+    cleaned = (tz_name or DEFAULT_CHECK_TIMEZONE).strip() or DEFAULT_CHECK_TIMEZONE
+    if cleaned.upper() == "UTC":
+        return timezone.utc, "UTC"
+    try:
+        return ZoneInfo(cleaned), cleaned
+    except Exception:
+        return timezone.utc, "UTC"
+
+
+def _find_active_window_slot(
+    now_utc: datetime,
+    check_times: List[str],
+    check_timezone: Optional[str],
+) -> Tuple[Optional[str], Optional[float]]:
+    """Return (slot_key, elapsed_seconds) if now_utc falls within [slot, slot + 60m)."""
+    tz, tz_label = _safe_zoneinfo(check_timezone)
+    now_local = now_utc.astimezone(tz)
+    best_slot: Optional[str] = None
+    best_elapsed: Optional[float] = None
+
+    for day_offset in (-1, 0):
+        day = now_local.date() + timedelta(days=day_offset)
+        for hhmm in check_times:
+            m = _HHMM_RE.match(hhmm)
+            if not m:
+                continue
+            slot_local = datetime(
+                day.year,
+                day.month,
+                day.day,
+                int(m.group(1)),
+                int(m.group(2)),
+                0,
+                tzinfo=tz,
+            )
+            elapsed = (now_local - slot_local).total_seconds()
+            if 0 <= elapsed < SCHEDULED_WINDOW_GRACE_SECONDS:
+                if best_elapsed is None or elapsed < best_elapsed:
+                    best_elapsed = elapsed
+                    best_slot = f"{slot_local.strftime('%Y-%m-%dT%H:%M')}@{tz_label}"
+    return best_slot, best_elapsed
+
+
+def initial_slot_for_saved_schedule(
+    now_utc: datetime,
+    check_mode: str,
+    check_times: List[str],
+    check_timezone: str,
+) -> Optional[str]:
+    """If saved >60s after an active daily time, mark that window done so next run is tomorrow."""
+    if check_mode != "scheduled_times":
+        return None
+    slot_key, elapsed = _find_active_window_slot(now_utc, check_times, check_timezone)
+    if slot_key is not None and elapsed is not None and elapsed >= 60:
+        return slot_key
+    return None
+
+
+def evaluate_workflow_due(
+    row: Any, now_utc: Optional[datetime] = None
+) -> Tuple[bool, Optional[str]]:
+    """Return (is_due, slot_key) for the 1-minute cron tick."""
+    now = now_utc or datetime.now(timezone.utc)
+    mode = str(getattr(row, "check_mode", None) or "continuous").strip().lower()
+
+    if mode == "scheduled_times":
+        raw_times = getattr(row, "check_times", None)
+        times = (
+            [str(x) for x in raw_times if isinstance(x, str)]
+            if isinstance(raw_times, list) and raw_times
+            else list(DEFAULT_CHECK_TIMES)
+        )
+        tz_name = getattr(row, "check_timezone", None) or DEFAULT_CHECK_TIMEZONE
+        slot_key, _elapsed = _find_active_window_slot(now, times, tz_name)
+        if slot_key is None:
+            return False, None
+        if getattr(row, "last_window_slot", None) == slot_key:
+            return False, None
+        return True, slot_key
+
+    # Continuous mode: throttle to ~5-minute intervals
+    last_checked = getattr(row, "last_checked_at", None)
+    if last_checked is None:
+        return True, None
+    if last_checked.tzinfo is None:
+        last_checked = last_checked.replace(tzinfo=timezone.utc)
+    if (now - last_checked).total_seconds() >= CONTINUOUS_MIN_INTERVAL_SECONDS:
+        return True, None
+    return False, None
+
+
+def compute_next_scheduled_check_iso(
+    check_mode: str,
+    check_times: List[str],
+    check_timezone: Optional[str],
+    last_window_slot: Optional[str] = None,
+    now_utc: Optional[datetime] = None,
+) -> Optional[str]:
+    """Compute the next scheduled check timestamp in ISO-8601 UTC."""
+    if check_mode != "scheduled_times" or not check_times:
+        return None
+    now = now_utc or datetime.now(timezone.utc)
+    tz, tz_label = _safe_zoneinfo(check_timezone)
+    now_local = now.astimezone(tz)
+
+    # If currently inside an unexecuted window, it is due on the very next minute tick
+    slot_key, _elapsed = _find_active_window_slot(now, check_times, check_timezone)
+    if slot_key is not None and last_window_slot != slot_key:
+        return now.isoformat()
+
+    candidates: List[datetime] = []
+    for day_offset in (0, 1, 2):
+        day = now_local.date() + timedelta(days=day_offset)
+        for hhmm in check_times:
+            m = _HHMM_RE.match(hhmm)
+            if not m:
+                continue
+            slot_local = datetime(
+                day.year,
+                day.month,
+                day.day,
+                int(m.group(1)),
+                int(m.group(2)),
+                0,
+                tzinfo=tz,
+            )
+            candidate_key = f"{slot_local.strftime('%Y-%m-%dT%H:%M')}@{tz_label}"
+            if slot_local > now_local and candidate_key != last_window_slot:
+                candidates.append(slot_local)
+    if not candidates:
+        return None
+    return min(candidates).astimezone(timezone.utc).isoformat()
+
+
 def _public_workflow(row: Any) -> Dict[str, Any]:
     def iso(value: Optional[datetime]) -> Optional[str]:
         return value.isoformat() if value else None
@@ -110,6 +291,15 @@ def _public_workflow(row: Any) -> Dict[str, Any]:
         if isinstance(raw_accounts, list)
         else []
     )
+    check_mode = str(getattr(row, "check_mode", None) or "continuous").strip().lower()
+    raw_times = getattr(row, "check_times", None)
+    check_times = (
+        [str(x) for x in raw_times if isinstance(x, str) and _HHMM_RE.match(x)]
+        if isinstance(raw_times, list) and raw_times
+        else list(DEFAULT_CHECK_TIMES)
+    )
+    check_timezone = str(getattr(row, "check_timezone", None) or DEFAULT_CHECK_TIMEZONE)
+    last_window_slot = getattr(row, "last_window_slot", None)
 
     return {
         "id": row.id,
@@ -120,6 +310,12 @@ def _public_workflow(row: Any) -> Dict[str, Any]:
         "channel_avatar_url": getattr(row, "channel_avatar_url", None),
         "subscriber_text": getattr(row, "subscriber_text", None),
         "enabled": bool(row.enabled),
+        "check_mode": check_mode,
+        "check_times": check_times,
+        "check_timezone": check_timezone,
+        "next_scheduled_check_at": compute_next_scheduled_check_iso(
+            check_mode, check_times, check_timezone, last_window_slot
+        ),
         "publish_mode": getattr(row, "publish_mode", None) or "off",
         "schedule_interval_minutes": int(getattr(row, "schedule_interval_minutes", 120) or 120),
         "initial_delay_minutes": int(getattr(row, "initial_delay_minutes", 0) or 0),
@@ -249,6 +445,24 @@ def _parse_workflow_options(data: Dict[str, Any], *, partial: bool = False) -> D
 
     if "webhook_url" in data or not partial:
         out["webhook_url"] = validate_webhook_url(data.get("webhook_url"))
+
+    if "check_mode" in data or not partial:
+        cmode = str(data.get("check_mode") or "continuous").strip().lower()
+        if cmode not in VALID_CHECK_MODES:
+            raise AutoClipError(
+                422, "check_mode must be continuous or scheduled_times."
+            )
+        out["check_mode"] = cmode
+
+    if "check_times" in data or not partial:
+        effective_mode = out.get("check_mode") or str(data.get("check_mode") or "continuous").strip().lower()
+        out["check_times"] = normalize_check_times(
+            data.get("check_times"),
+            allow_empty=(effective_mode != "scheduled_times"),
+        ) or list(DEFAULT_CHECK_TIMES)
+
+    if "check_timezone" in data or not partial:
+        out["check_timezone"] = normalize_check_timezone(data.get("check_timezone"))
 
     return out
 
@@ -382,6 +596,21 @@ class AutoClipService:
         opts = _parse_workflow_options(options or {}, partial=False)
         clip_latest_now = bool((options or {}).get("clip_latest_now", False))
 
+        # Inherit the workspace's existing daily check schedule if caller didn't specify one
+        if not options or "check_mode" not in options:
+            existing_sched = (
+                await self.db.execute(
+                    select(AutoClipWorkflow)
+                    .where(self._workspace_filter(user_id, team_id))
+                    .order_by(AutoClipWorkflow.updated_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing_sched is not None:
+                opts["check_mode"] = getattr(existing_sched, "check_mode", None) or "continuous"
+                opts["check_times"] = list(getattr(existing_sched, "check_times", None) or DEFAULT_CHECK_TIMES)
+                opts["check_timezone"] = getattr(existing_sched, "check_timezone", None) or DEFAULT_CHECK_TIMEZONE
+
         try:
             resolved = await run_in_thread(
                 lambda: resolve_channel(raw, include_page_metadata=True)
@@ -425,6 +654,15 @@ class AutoClipService:
             add_subtitles=opts["add_subtitles"],
             source_watermark=opts["source_watermark"],
             webhook_url=opts["webhook_url"],
+            check_mode=opts["check_mode"],
+            check_times=opts["check_times"],
+            check_timezone=opts["check_timezone"],
+            last_window_slot=initial_slot_for_saved_schedule(
+                now,
+                opts["check_mode"],
+                opts["check_times"],
+                opts["check_timezone"],
+            ),
             last_video_id=newest.video_id if newest else None,
             last_video_published_at=(newest.published_at if newest else now),
             last_checked_at=now,
@@ -482,12 +720,106 @@ class AutoClipService:
             setattr(row, key, val)
             updated_any = True
 
+        if any(k in opts for k in ("check_mode", "check_times", "check_timezone")):
+            now = datetime.now(timezone.utc)
+            row.last_window_slot = initial_slot_for_saved_schedule(
+                now,
+                row.check_mode or "continuous",
+                list(row.check_times or DEFAULT_CHECK_TIMES),
+                row.check_timezone or DEFAULT_CHECK_TIMEZONE,
+            )
+
         if not updated_any:
             raise AutoClipError(422, "No valid workflow fields provided.")
 
         await self.db.commit()
         await self.db.refresh(row)
         return _public_workflow(row)
+
+    async def apply_schedule_to_all(
+        self,
+        user_id: str,
+        team_id: Optional[str],
+        data: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Apply check_mode, check_times, and check_timezone to every workflow in the workspace."""
+        sched_input = {
+            "check_mode": data.get("check_mode", "scheduled_times"),
+            "check_times": data.get("check_times", DEFAULT_CHECK_TIMES),
+            "check_timezone": data.get("check_timezone", DEFAULT_CHECK_TIMEZONE),
+        }
+        opts = _parse_workflow_options(sched_input, partial=True)
+        now = datetime.now(timezone.utc)
+        init_slot = initial_slot_for_saved_schedule(
+            now,
+            opts["check_mode"],
+            opts["check_times"],
+            opts["check_timezone"],
+        )
+
+        rows = (
+            await self.db.execute(
+                select(AutoClipWorkflow)
+                .where(self._workspace_filter(user_id, team_id))
+                .order_by(AutoClipWorkflow.created_at.desc())
+            )
+        ).scalars().all()
+
+        for row in rows:
+            row.check_mode = opts["check_mode"]
+            row.check_times = opts["check_times"]
+            row.check_timezone = opts["check_timezone"]
+            row.last_window_slot = init_slot
+
+        await self.db.commit()
+        for row in rows:
+            await self.db.refresh(row)
+
+        next_iso = compute_next_scheduled_check_iso(
+            opts["check_mode"],
+            opts["check_times"],
+            opts["check_timezone"],
+            init_slot,
+            now_utc=now,
+        )
+        return {
+            "workflows": [_public_workflow(row) for row in rows],
+            "schedule": {
+                "check_mode": opts["check_mode"],
+                "check_times": opts["check_times"],
+                "check_timezone": opts["check_timezone"],
+                "next_scheduled_check_at": next_iso,
+            },
+        }
+
+    async def check_all_workflows_now(
+        self, user_id: str, team_id: Optional[str]
+    ) -> Dict[str, Any]:
+        """Check every enabled channel in the workspace sequentially and queue videos one after another."""
+        rows = (
+            await self.db.execute(
+                select(AutoClipWorkflow)
+                .where(
+                    self._workspace_filter(user_id, team_id),
+                    AutoClipWorkflow.enabled.is_(True),
+                )
+                .order_by(AutoClipWorkflow.created_at.asc(), AutoClipWorkflow.id.asc())
+            )
+        ).scalars().all()
+
+        summary = {"checked": 0, "clipped": 0, "skipped": 0, "failed": 0, "limited": 0}
+        for row in rows:
+            try:
+                outcome = await self._check_workflow(row)
+            except Exception:  # noqa: BLE001
+                logger.exception("Manual check-all failed for workflow %s", row.id)
+                outcome = {"failed": 1}
+            summary["checked"] += 1
+            for key in ("clipped", "skipped", "failed", "limited"):
+                summary[key] += outcome.get(key, 0)
+
+        all_rows = await self.list_workflows(user_id, team_id)
+        return {"workflows": all_rows, "summary": summary}
 
     async def set_enabled(
         self, workflow_id: str, user_id: str, team_id: Optional[str], enabled: bool
@@ -599,21 +931,30 @@ class AutoClipService:
     # The cron pass
     # ------------------------------------------------------------------
 
-    async def check_new_uploads(self, limit: int = 25) -> Dict[str, int]:
-        """Poll every enabled workflow once. Safe to run on a schedule."""
+    async def check_new_uploads(
+        self,
+        limit: int = 200,
+        *,
+        now_utc: Optional[datetime] = None,
+    ) -> Dict[str, int]:
+        """Poll due workflows sequentially (channel 1 -> channel 2 -> ...)."""
+        now = now_utc or datetime.now(timezone.utc)
         rows = (
             await self.db.execute(
                 select(AutoClipWorkflow)
                 .where(AutoClipWorkflow.enabled.is_(True))
-                .order_by(AutoClipWorkflow.last_checked_at.asc().nullsfirst())
+                .order_by(AutoClipWorkflow.created_at.asc(), AutoClipWorkflow.id.asc())
                 .limit(limit)
             )
         ).scalars().all()
 
         summary = {"checked": 0, "clipped": 0, "skipped": 0, "failed": 0, "limited": 0}
         for row in rows:
+            is_due, slot_key = evaluate_workflow_due(row, now)
+            if not is_due:
+                continue
             try:
-                outcome = await self._check_workflow(row)
+                outcome = await self._check_workflow(row, slot_key=slot_key, now_utc=now)
             except Exception:  # noqa: BLE001 - one broken channel must not stop the rest
                 logger.exception("Auto-clip check failed for workflow %s", row.id)
                 outcome = {"failed": 1}
@@ -627,8 +968,12 @@ class AutoClipService:
         row: Any,
         *,
         preloaded_entries: Optional[List[ChannelFeedEntry]] = None,
+        slot_key: Optional[str] = None,
+        now_utc: Optional[datetime] = None,
     ) -> Dict[str, int]:
-        row.last_checked_at = datetime.now(timezone.utc)
+        row.last_checked_at = now_utc or datetime.now(timezone.utc)
+        if slot_key:
+            row.last_window_slot = slot_key
         outcome = {"clipped": 0, "skipped": 0, "failed": 0, "limited": 0}
         if preloaded_entries is not None:
             entries = preloaded_entries
@@ -798,6 +1143,7 @@ class AutoClipService:
             meta.update(
                 {
                     "auto_clip_workflow_id": row.id,
+                    "auto_sequential_queue": True,
                     "auto_publish_mode": publish_mode,
                     "auto_schedule_interval_minutes": schedule_interval,
                     "auto_initial_delay_minutes": initial_delay,

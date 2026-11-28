@@ -553,6 +553,21 @@ class AutoClipWorkflow(Base):
     )
     # Optional zero-setup webhook (Discord / Telegram / n8n / Make) requiring no OAuth or Google account
     webhook_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Channel check timing:
+    # check_mode: "continuous" (every ~5 min) | "scheduled_times" (daily clock times, e.g. ["21:00"])
+    check_mode: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="continuous", server_default=sql_text("'continuous'")
+    )
+    check_times: Mapped[list] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=lambda: ["21:00"],
+        server_default=sql_text('\'["21:00"]\'::jsonb'),
+    )
+    check_timezone: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="Europe/Berlin", server_default=sql_text("'Europe/Berlin'")
+    )
+    last_window_slot: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     # Newest video seen so far. NULL means "not seeded yet": the first check
     # records what the channel already has instead of clipping its backlog.
     last_video_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)

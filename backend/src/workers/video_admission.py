@@ -266,6 +266,43 @@ return 0
 """
 
 
+async def has_sequential_video_task(
+    db, user_id: str, *, team_id: str | None = None
+) -> bool:
+    """True when the workspace has a queued/processing workflow task marked sequential."""
+    try:
+        if team_id:
+            result = await db.execute(
+                text(
+                    """
+                    SELECT 1 FROM tasks
+                    WHERE team_id = :team_id
+                      AND status IN ('queued', 'processing')
+                      AND source_metadata->>'auto_sequential_queue' = 'true'
+                    LIMIT 1
+                    """
+                ),
+                {"team_id": team_id},
+            )
+        else:
+            result = await db.execute(
+                text(
+                    """
+                    SELECT 1 FROM tasks
+                    WHERE user_id = :user
+                      AND team_id IS NULL
+                      AND status IN ('queued', 'processing')
+                      AND source_metadata->>'auto_sequential_queue' = 'true'
+                    LIMIT 1
+                    """
+                ),
+                {"user": user_id},
+            )
+        return result.scalar() is not None
+    except Exception:
+        return False
+
+
 async def wake_next_video_jobs(
     db, redis, user_id: str, *, team_id: str | None = None
 ) -> list[str]:
@@ -275,6 +312,8 @@ async def wake_next_video_jobs(
     through ``admit_video_job``, so a wake never bypasses the cap or the order.
     """
     limit = _concurrency_limit(get_config(), team_id)
+    if limit > 1 and await has_sequential_video_task(db, user_id, **_team_kw(team_id)):
+        limit = 1
     await prune_video_slots(
         redis, user_id, await active_task_ids(db, user_id, **_team_kw(team_id)), **_team_kw(team_id)
     )
@@ -325,6 +364,10 @@ async def admit_video_job(
     config = get_config()
     limit = _concurrency_limit(config, team_id)
     try:
+        if limit > 1 and await has_sequential_video_task(
+            db, user_id, **_team_kw(team_id)
+        ):
+            limit = 1
         await prune_video_slots(
             redis,
             user_id,

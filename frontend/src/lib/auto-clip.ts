@@ -1,5 +1,6 @@
 export type WorkflowPublishMode = "off" | "scheduled" | "immediate";
 export type WorkflowClipLength = "auto" | "short" | "medium" | "long";
+export type WorkflowCheckMode = "continuous" | "scheduled_times";
 
 export interface ChannelVideoPreview {
   video_id: string;
@@ -33,6 +34,10 @@ export interface AutoClipWorkflow {
   channel_avatar_url?: string | null;
   subscriber_text?: string | null;
   enabled: boolean;
+  check_mode?: WorkflowCheckMode;
+  check_times?: string[];
+  check_timezone?: string;
+  next_scheduled_check_at?: string | null;
   publish_mode: WorkflowPublishMode;
   schedule_interval_minutes: number;
   initial_delay_minutes: number;
@@ -52,6 +57,9 @@ export interface AutoClipWorkflow {
 
 export interface WorkflowCreatePayload {
   channel_url: string;
+  check_mode: WorkflowCheckMode;
+  check_times: string[];
+  check_timezone: string;
   publish_mode: WorkflowPublishMode;
   schedule_interval_minutes: number;
   initial_delay_minutes: number;
@@ -140,4 +148,10 @@ export function formatCompactViews(views: number | null | undefined): string | n
   if (views >= 1_000_000) return `${(views / 1_000_000).toFixed(1)}M`;
   if (views >= 1_000) return `${(views / 1_000).toFixed(1)}K`;
   return String(Math.round(views));
+}
+
+export function normalizeClockTimeInput(raw: string): string | null {
+  const match = raw.trim().match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (!match) return null;
+  return `${String(Number(match[1])).padStart(2, "0")}:${match[2]}`;
 }

@@ -274,3 +274,7 @@ ALTER TABLE auto_clip_workflows ADD COLUMN IF NOT EXISTS caption_template VARCHA
 ALTER TABLE auto_clip_workflows ADD COLUMN IF NOT EXISTS add_subtitles BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE auto_clip_workflows ADD COLUMN IF NOT EXISTS source_watermark BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE auto_clip_workflows ADD COLUMN IF NOT EXISTS webhook_url TEXT;
+ALTER TABLE auto_clip_workflows ADD COLUMN IF NOT EXISTS check_mode VARCHAR(24) NOT NULL DEFAULT 'continuous';
+ALTER TABLE auto_clip_workflows ADD COLUMN IF NOT EXISTS check_times JSONB NOT NULL DEFAULT '["21:00"]'::jsonb;
+ALTER TABLE auto_clip_workflows ADD COLUMN IF NOT EXISTS check_timezone VARCHAR(64) NOT NULL DEFAULT 'Europe/Berlin';
+ALTER TABLE auto_clip_workflows ADD COLUMN IF NOT EXISTS last_window_slot VARCHAR(80);

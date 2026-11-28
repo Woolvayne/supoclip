@@ -639,6 +639,7 @@ class SocialService:
         social_account_ids: Optional[List[str]] = None,
         mode: str = "staggered",
         interval_minutes: int = 60,
+        initial_delay_minutes: int = 0,
         team_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Auto-generate caption, hashtags, and title per clip and publish/schedule across active accounts."""
@@ -652,6 +653,7 @@ class SocialService:
         if normalized_mode not in {"staggered", "now"}:
             raise SocialValidationError("Unsupported auto-publish mode.")
         interval_minutes = max(15, min(1440, int(interval_minutes or 60)))
+        initial_delay_minutes = max(0, min(1440, int(initial_delay_minutes or 0)))
 
         task = await self.task_repo.get_task_by_id(self.db, task_id)
         task_allowed = (
@@ -760,7 +762,11 @@ class SocialService:
                 if dt and dt > now and (latest_future is None or dt > latest_future):
                     latest_future = dt
 
-            needs_future_slot = len(clip_plan) > 1 or latest_future is not None
+            needs_future_slot = (
+                len(clip_plan) > 1
+                or latest_future is not None
+                or initial_delay_minutes > 0
+            )
             if needs_future_slot and not await self.can_schedule(user_id, team_id=team_id):
                 raise SocialPlanRequired("Scheduled publishing requires an upgraded plan.")
 
@@ -796,6 +802,9 @@ class SocialService:
             if normalized_mode == "staggered":
                 if latest_future is not None:
                     slot_dt = latest_future + timedelta(minutes=interval_minutes * (slot_idx + 1))
+                    scheduled_iso = slot_dt.isoformat()
+                elif initial_delay_minutes > 0:
+                    slot_dt = now + timedelta(minutes=initial_delay_minutes + interval_minutes * slot_idx)
                     scheduled_iso = slot_dt.isoformat()
                 elif slot_idx > 0:
                     slot_dt = now + timedelta(minutes=interval_minutes * slot_idx)

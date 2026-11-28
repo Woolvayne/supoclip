@@ -1,0 +1,55 @@
+import { NextResponse } from "next/server";
+
+import { createTextProxyResponse, fetchBackend } from "@/server/backend-api";
+import { getServerSession } from "@/server/session";
+
+const SAFE_PATH_SEGMENT = /^[A-Za-z0-9_-]+$/;
+
+async function proxy(
+  request: Request,
+  { params }: { params: Promise<{ path?: string[] }> },
+) {
+  const session = await getServerSession();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { path = [] } = await params;
+  if (path.some((segment) => !SAFE_PATH_SEGMENT.test(segment))) {
+    return NextResponse.json({ detail: "Not found" }, { status: 404 });
+  }
+
+  const incomingUrl = new URL(request.url);
+  const basePath = path.length > 0 ? `/auto-clip/${path.join("/")}` : "/auto-clip";
+  const target = `${basePath}${incomingUrl.search}`;
+  const body =
+    request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();
+
+  const upstream = await fetchBackend(target, {
+    method: request.method,
+    userId: session.user.id,
+    extraHeaders: {
+      ...(body ? { "Content-Type": request.headers.get("content-type") || "application/json" } : {}),
+    },
+    body,
+    cache: "no-store",
+  });
+
+  return createTextProxyResponse(upstream);
+}
+
+export async function GET(request: Request, context: { params: Promise<{ path?: string[] }> }) {
+  return proxy(request, context);
+}
+
+export async function POST(request: Request, context: { params: Promise<{ path?: string[] }> }) {
+  return proxy(request, context);
+}
+
+export async function PATCH(request: Request, context: { params: Promise<{ path?: string[] }> }) {
+  return proxy(request, context);
+}
+
+export async function DELETE(request: Request, context: { params: Promise<{ path?: string[] }> }) {
+  return proxy(request, context);
+}

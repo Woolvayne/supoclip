@@ -50,6 +50,33 @@ async def preview_youtube_channel(
         raise _http_error(exc) from exc
 
 
+@router.post("/schedule-all")
+async def apply_schedule_to_all_workflows(
+    request: Request, db: AsyncSession = Depends(get_db)
+):
+    ctx = await _auth_context(request, db)
+    data = await _json_body(request)
+    try:
+        return await _service(db).apply_schedule_to_all(
+            ctx.user_id, ctx.team_id, data
+        )
+    except AutoClipError as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/check-all")
+async def check_all_workflows_now(
+    request: Request, db: AsyncSession = Depends(get_db)
+):
+    ctx = await _auth_context(request, db)
+    try:
+        return await _service(db).check_all_workflows_now(
+            ctx.user_id, ctx.team_id
+        )
+    except AutoClipError as exc:
+        raise _http_error(exc) from exc
+
+
 @router.get("")
 @router.get("/", include_in_schema=False)
 async def list_workflows(request: Request, db: AsyncSession = Depends(get_db)):

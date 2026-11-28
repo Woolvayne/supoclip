@@ -488,3 +488,129 @@ class TestZeroGoogleSetupPreviewAndScheduling:
         assert call_kwargs["interval_minutes"] == 180
         assert call_kwargs["initial_delay_minutes"] == 30
 
+
+class TestScheduledClockTimesAndSequentialBatch:
+    def test_scheduled_times_fires_at_21_00_berlin_and_only_once_per_slot(self):
+        from src.services.auto_clip_service import evaluate_workflow_due
+
+        row = SimpleNamespace(
+            check_mode="scheduled_times",
+            check_times=["21:00"],
+            check_timezone="Europe/Berlin",
+            last_window_slot=None,
+            last_checked_at=None,
+        )
+
+        # 2026-11-28 is CET (UTC+1): 19:59 UTC == 20:59 Berlin -> NOT due yet
+        before_21 = datetime(2026, 11, 28, 19, 59, 25, tzinfo=timezone.utc)
+        assert evaluate_workflow_due(row, before_21) == (False, None)
+
+        # 20:00:25 UTC == 21:00:25 Berlin -> DUE!
+        at_21 = datetime(2026, 11, 28, 20, 0, 25, tzinfo=timezone.utc)
+        is_due, slot_key = evaluate_workflow_due(row, at_21)
+        assert is_due is True
+        assert slot_key == "2026-11-28T21:00@Europe/Berlin"
+
+        # Mark slot handled -> at 21:15 Berlin it must NOT run a second time
+        row.last_window_slot = slot_key
+        at_21_15 = datetime(2026, 11, 28, 20, 15, 0, tzinfo=timezone.utc)
+        assert evaluate_workflow_due(row, at_21_15) == (False, None)
+
+        # Next evening at 21:00 Berlin -> DUE again!
+        next_day_21 = datetime(2026, 11, 29, 20, 0, 25, tzinfo=timezone.utc)
+        is_due_next, slot_next = evaluate_workflow_due(row, next_day_21)
+        assert is_due_next is True
+        assert slot_next == "2026-11-29T21:00@Europe/Berlin"
+
+    def test_initial_slot_and_next_scheduled_check_iso(self):
+        from src.services.auto_clip_service import (
+            compute_next_scheduled_check_iso,
+            initial_slot_for_saved_schedule,
+            normalize_check_times,
+        )
+
+        assert normalize_check_times(["21:00", "9:05", "21:00"]) == ["09:05", "21:00"]
+
+        # Saved at 21:20 Berlin -> marks today's 21:00 done; next run is tomorrow 21:00 Berlin (20:00 UTC)
+        saved_late = datetime(2026, 11, 28, 20, 20, 0, tzinfo=timezone.utc)
+        slot = initial_slot_for_saved_schedule(
+            saved_late, "scheduled_times", ["21:00"], "Europe/Berlin"
+        )
+        assert slot == "2026-11-28T21:00@Europe/Berlin"
+        next_iso = compute_next_scheduled_check_iso(
+            "scheduled_times", ["21:00"], "Europe/Berlin", slot, now_utc=saved_late
+        )
+        assert next_iso == "2026-11-29T20:00:00+00:00"
+
+        # Saved at 20:45 Berlin -> slot is None; next run is TODAY at 21:00 Berlin (20:00 UTC)
+        saved_before = datetime(2026, 11, 28, 19, 45, 0, tzinfo=timezone.utc)
+        slot_before = initial_slot_for_saved_schedule(
+            saved_before, "scheduled_times", ["21:00"], "Europe/Berlin"
+        )
+        assert slot_before is None
+        next_today = compute_next_scheduled_check_iso(
+            "scheduled_times",
+            ["21:00"],
+            "Europe/Berlin",
+            slot_before,
+            now_utc=saved_before,
+        )
+        assert next_today == "2026-11-28T20:00:00+00:00"
+
+    @pytest.mark.asyncio
+    async def test_check_new_uploads_runs_due_channels_sequentially_in_order(
+        self, monkeypatch
+    ):
+        from src.services.auto_clip_service import AutoClipService
+
+        wf1 = make_row(id="wf-1", channel_id="UC_CH_1")
+        wf1.check_mode = "scheduled_times"
+        wf1.check_times = ["21:00"]
+        wf1.check_timezone = "Europe/Berlin"
+        wf1.last_window_slot = None
+
+        wf2 = make_row(id="wf-2", channel_id="UC_CH_2")
+        wf2.check_mode = "scheduled_times"
+        wf2.check_times = ["21:00"]
+        wf2.check_timezone = "Europe/Berlin"
+        wf2.last_window_slot = None
+
+        wf3_not_due = make_row(id="wf-3", channel_id="UC_CH_3")
+        wf3_not_due.check_mode = "scheduled_times"
+        wf3_not_due.check_times = ["08:00"]
+        wf3_not_due.check_timezone = "Europe/Berlin"
+        wf3_not_due.last_window_slot = None
+
+        db = MagicMock()
+        scalars_obj = MagicMock()
+        scalars_obj.all.return_value = [wf1, wf2, wf3_not_due]
+        exec_res = MagicMock(scalars=MagicMock(return_value=scalars_obj))
+        db.execute = AsyncMock(return_value=exec_res)
+        db.commit = AsyncMock()
+
+        service = AutoClipService(
+            db,
+            config=SimpleNamespace(default_processing_mode="cloud"),
+            queue_adapter=MagicMock(enqueue_processing_job=AsyncMock()),
+        )
+
+        call_order: list[str] = []
+
+        async def fake_check(row, *, preloaded_entries=None, slot_key=None, now_utc=None):
+            call_order.append(row.id)
+            if slot_key:
+                row.last_window_slot = slot_key
+            return {"clipped": 1, "skipped": 0, "failed": 0, "limited": 0}
+
+        monkeypatch.setattr(service, "_check_workflow", fake_check)
+
+        at_21_berlin = datetime(2026, 11, 28, 20, 0, 25, tzinfo=timezone.utc)
+        summary = await service.check_new_uploads(now_utc=at_21_berlin)
+
+        assert call_order == ["wf-1", "wf-2"]
+        assert summary["checked"] == 2
+        assert summary["clipped"] == 2
+        assert wf1.last_window_slot == "2026-11-28T21:00@Europe/Berlin"
+        assert wf2.last_window_slot == "2026-11-28T21:00@Europe/Berlin"
+
+

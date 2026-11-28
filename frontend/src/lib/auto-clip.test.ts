@@ -5,6 +5,7 @@ import {
   formatScheduleMinutes,
   isChannelQueryReady,
   looksLikeChannelInput,
+  normalizeClockTimeInput,
   workflowTitle,
 } from "./auto-clip";
 
@@ -72,11 +73,14 @@ describe("workflowTitle", () => {
 });
 
 describe("formatScheduleMinutes & formatCompactViews", () => {
-  it("formats intervals and compact view counts cleanly", () => {
+  it("formats intervals, clock times, and compact view counts cleanly", () => {
     expect(formatScheduleMinutes(120)).toBe("2h");
     expect(formatScheduleMinutes(45)).toBe("45m");
     expect(formatCompactViews(1_250_000)).toBe("1.3M");
     expect(formatCompactViews(14_200)).toBe("14.2K");
     expect(formatCompactViews(null)).toBeNull();
+    expect(normalizeClockTimeInput("21:00")).toBe("21:00");
+    expect(normalizeClockTimeInput("9:05")).toBe("09:05");
+    expect(normalizeClockTimeInput("25:00")).toBeNull();
   });
 });

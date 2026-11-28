@@ -70,12 +70,13 @@ class CronWorkerSettings:
         scheduled(copy_pending_uploads, second=10, run_at_startup=True, timeout=1800),
         scheduled(dispatch_scheduled_social_posts, second=0, timeout=300),
         scheduled(refresh_social_metrics, minute=7, second=0, timeout=1800),
-        # Watched YouTube channels: poll for new uploads every five minutes.
+        # Watched YouTube channels: tick every minute so scheduled clock-time
+        # batches (e.g. 21:00 local time) fire on the minute while continuous
+        # workflows self-throttle to ~5-minute intervals.
         scheduled(
             check_auto_clip_workflows,
-            minute=set(range(0, 60, 5)),
             second=25,
-            timeout=600,
+            timeout=1200,
         ),
         # Off unless CANCELLATION_REVIEWS_ENABLED; a run handles at most three reviews.
         scheduled(process_cancellation_reviews, second=30, timeout=1800),

@@ -41,7 +41,7 @@
   "lengthLong": "Longo (60–120s)",
   "captionTemplateLabel": "Estilo da legenda",
   "subtitlesToggle": "Queimar legendas animadas",
-  "watermarkToggle": "Incluir crédito do canal no vídeo e na legenda",
+  "watermarkToggle": "Incluir o crédito do canal no vídeo («Credit: YouTube · Canal») e na legenda",
   "webhookLabel": "Webhook opcional (Discord / n8n / Make — sem conta)",
   "webhookPlaceholder": "https://discord.com/api/webhooks/... ou URL HTTPS",
   "webhookHint": "Envia os clipes prontos com títulos e hashtags direto para o Discord ou automação.",

@@ -41,7 +41,7 @@
   "lengthLong": "Lang (60–120s)",
   "captionTemplateLabel": "Untertitel-Design",
   "subtitlesToggle": "Untertitel automatisch einbrennen",
-  "watermarkToggle": "Kanal-Credit („Credit: Kanalname“) im Video & Text einfügen",
+  "watermarkToggle": "Kanal-Credit im Video („Credit: YouTube · Kanalname“) und im Caption-Text einfügen",
   "webhookLabel": "Optionaler Webhook (Discord / n8n / Make — komplett ohne Account)",
   "webhookPlaceholder": "https://discord.com/api/webhooks/... oder eigene HTTPS-URL",
   "webhookHint": "Sendet fertige Clips samt KI-Titel & Hashtags direkt an Discord oder deine Automation.",

@@ -999,7 +999,7 @@ class ClipEditingMixin:
         metadata = await self._load_task_source_settings(task_id)
         from ..media.captions import resolve_task_watermark_text
 
-        regen_watermark = resolve_task_watermark_text(metadata)
+        regen_watermark = resolve_task_watermark_text(metadata, source_type=source_type)
         output_format = metadata.get("output_format", "vertical")
         add_subtitles = metadata.get("add_subtitles", True)
         cleanup_payload = cleanup_settings or {
@@ -1642,7 +1642,9 @@ class ClipEditingMixin:
                     broll = []
                 from ..media.captions import resolve_task_watermark_text
 
-                edit_watermark = resolve_task_watermark_text(settings)
+                edit_watermark = resolve_task_watermark_text(
+                    settings, source_type=task.get("source_type")
+                )
                 output_path = await run_in_thread(
                     overlay_custom_captions,
                     clean_path, output_dir, caption_text, position, highlight_words,
@@ -1756,7 +1758,9 @@ class ClipEditingMixin:
             point_labels = point_labels_for(workflow_meta if workflow_meta is not None else clip.get("workflow_meta"))
             from ..media.captions import resolve_task_watermark_text
 
-            fx_watermark = resolve_task_watermark_text(settings)
+            fx_watermark = resolve_task_watermark_text(
+                settings, source_type=task.get("source_type")
+            )
             with tempfile.TemporaryDirectory(prefix="fx_clip_edit_", dir=output_dir) as scratch:
                 plan, reaction_files = await _reaction_files(plan, Path(scratch))
                 rendered = await run_in_thread(

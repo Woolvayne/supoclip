@@ -193,44 +193,51 @@ def fallback_social_post_metadata(
 
 
 def _parse_metadata_output(raw_output: str, clip: Dict[str, Any]) -> Dict[str, Any]:
+    from ..social.caption_text import (
+        clean_caption_text,
+        clean_hashtags,
+        looks_like_json_payload,
+        parse_json_payload,
+        strip_code_fences,
+    )
+
     fallback = fallback_social_post_metadata(clip)
     text = (raw_output or "").strip()
     if not text:
         raise ValueError("Empty metadata output")
 
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+    cleaned = strip_code_fences(text)
     parsed: Dict[str, Any] | None = None
-    try:
-        candidate = json.loads(cleaned)
-        if isinstance(candidate, dict):
-            parsed = candidate
-    except ValueError:
-        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
-        if match:
-            try:
-                candidate = json.loads(match.group(0))
-                if isinstance(candidate, dict):
-                    parsed = candidate
-            except ValueError:
-                parsed = None
+    candidate = parse_json_payload(cleaned)
+    if isinstance(candidate, dict):
+        parsed = candidate
 
     if parsed is not None:
-        raw_caption = str(parsed.get("caption") or "").strip()
+        raw_caption = clean_caption_text(
+            parsed.get("caption")
+            or parsed.get("description")
+            or parsed.get("text")
+            or ""
+        )
+        # A nested payload ("caption": {...}) unwraps to prose above; if the
+        # model nested it deeper than we unwrap, use the deterministic copy.
+        if looks_like_json_payload(raw_caption):
+            raw_caption = ""
         # Strip inline #hashtags if the model put them inside caption anyway
         inline_tags = re.findall(r"#([\w\u00C0-\u024F-]+)", raw_caption)
         raw_caption = re.sub(r"(?:\s+#[\w\u00C0-\u024F-]+)+\s*$", "", raw_caption).strip()
         caption = raw_caption[:2000] if raw_caption else fallback["caption"]
 
         existing_hook = str(clip.get("hook_title") or "").strip()
-        ai_title = str(parsed.get("title") or "").strip()
+        ai_title = clean_caption_text(parsed.get("title") or "")
+        if looks_like_json_payload(ai_title):
+            ai_title = ""
         ai_title = re.sub(r"#[\w\u00C0-\u024F-]+", "", ai_title).strip(" -–—\"'")
         title = (existing_hook or ai_title or fallback["title"])[:100]
 
         raw_tags = parsed.get("hashtags")
-        tag_items: List[str] = []
-        if isinstance(raw_tags, list):
-            tag_items = [str(item) for item in raw_tags]
-        elif isinstance(raw_tags, str):
+        tag_items: List[str] = clean_hashtags(raw_tags)
+        if isinstance(raw_tags, str) and not tag_items:
             tag_items = re.split(r"[\s,]+", raw_tags)
         tag_items.extend(inline_tags)
 
@@ -257,7 +264,8 @@ def _parse_metadata_output(raw_output: str, clip: Dict[str, Any]) -> Dict[str, A
             seen.add(t)
             hashtags.append(t)
     body = re.sub(r"(?:\s+#[\w\u00C0-\u024F-]+)+\s*$", "", cleaned).strip()
-    if not body or len(body) > 2200:
+    body = clean_caption_text(body)
+    if not body or looks_like_json_payload(body) or len(body) > 2200:
         raise ValueError("Invalid plain-text metadata output")
     return {
         "title": fallback["title"],
@@ -273,6 +281,8 @@ async def generate_social_caption(
     *,
     source_channel: Optional[str] = None,
 ) -> str:
+    from ..social.caption_text import clean_caption_text, looks_like_json_payload
+
     model = _select_caption_model(api_key)
     agent = Agent(
         model, output_type=str, system_prompt=CAPTION_PROMPT,
@@ -284,8 +294,8 @@ async def generate_social_caption(
         "transcript": (clip.get("text") or "")[:16000],
     }, ensure_ascii=False)
     result = await asyncio.wait_for(agent.run(prompt), timeout=40)
-    caption = result.output.strip()
-    if not caption or len(caption) > 2200:
+    caption = clean_caption_text(result.output)
+    if not caption or looks_like_json_payload(caption) or len(caption) > 2200:
         raise ValueError("Invalid generated caption")
     return append_source_credit(caption, source_channel)
 

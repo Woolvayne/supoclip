@@ -41,7 +41,7 @@
   "lengthLong": "Largo (60–120s)",
   "captionTemplateLabel": "Estilo de subtítulos",
   "subtitlesToggle": "Subtítulos animados integrados",
-  "watermarkToggle": "Incluir crédito del canal en video y descripción",
+  "watermarkToggle": "Incluir el crédito del canal en el vídeo («Crédito: YouTube · Canal») y en la descripción",
   "webhookLabel": "Webhook opcional (Discord / n8n / Make — sin cuentas)",
   "webhookPlaceholder": "https://discord.com/api/webhooks/... o URL HTTPS",
   "webhookHint": "Envía los clips listos con títulos y hashtags a Discord o tu automatización.",

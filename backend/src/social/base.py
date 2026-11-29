@@ -240,10 +240,18 @@ class SocialProvider(ABC):
 
 
 def build_caption(caption: str, hashtags: List[str], max_length: int) -> str:
-    """Append hashtags to a caption, trimming the caption to fit the limit."""
+    """Append hashtags to a caption, trimming the caption to fit the limit.
+
+    The caption is sanitised first so a model answer that came back as JSON
+    (``{"title": ..., "caption": ...}``) is published as its prose and never as
+    the raw payload.
+    """
+    from .caption_text import clean_caption_text
+
     tags = " ".join(
         f"#{tag.lstrip('#').strip()}" for tag in hashtags if tag and tag.strip("# ")
     )
+    caption = clean_caption_text(caption)
     text = (caption or "").strip()
     if tags:
         text = f"{text}\n\n{tags}".strip() if text else tags

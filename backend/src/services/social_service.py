@@ -47,6 +47,7 @@ from ..social import (
     list_provider_status,
 )
 from ..social.base import OUTCOME_UNKNOWN_MESSAGE, PRIVACY_LEVELS, redact, redacted_errors
+from ..social.caption_text import clean_caption_text
 from ..utils.async_helpers import run_in_thread
 from ..workers.job_queue import DuplicateJobError, JobQueue
 
@@ -911,9 +912,11 @@ class SocialService:
                 )
 
         clean_title = (title or clip.get("hook_title") or f"Clip {clip.get('clip_order', '')}").strip()
-        clean_title = clean_title[:MAX_TITLE_LENGTH]
-        clean_caption = (caption if caption is not None else (clip.get("text") or "")).strip()
-        clean_caption = clean_caption[:MAX_CAPTION_LENGTH]
+        clean_title = clean_caption_text(clean_title)[:MAX_TITLE_LENGTH] or "Clip"
+        clean_caption = (
+            caption if caption is not None else (clip.get("text") or "")
+        )
+        clean_caption = clean_caption_text(clean_caption)[:MAX_CAPTION_LENGTH]
         clean_hashtags = normalize_hashtags(hashtags)
 
         when = _parse_schedule(scheduled_for)
@@ -1281,8 +1284,10 @@ class SocialService:
             access_token = await self._get_valid_access_token(account)
             request = PublishRequest(
                 file_path=file_path,
-                title=post.get("title") or "",
-                caption=post.get("caption") or "",
+                title=clean_caption_text(post.get("title") or ""),
+                # Posts stored before the caption sanitiser may still hold a raw
+                # JSON model answer; never send that to the platform.
+                caption=clean_caption_text(post.get("caption") or ""),
                 hashtags=list(post.get("hashtags") or []),
                 privacy_level=post.get("privacy_level") or "public",
                 public_media_url=public_url,

@@ -3,10 +3,11 @@
 from pathlib import Path
 
 from src.media.captions import (
-     build_assemblyai_ass_subtitles,
+    build_assemblyai_ass_subtitles,
     build_source_watermark_ass,
     format_source_watermark_text,
     resolve_task_watermark_text,
+    source_platform_label,
 )
 from src.media.common import HOOK_TITLE_TOP_MARGIN_FRAC
 from src.services.social_caption_service import (
@@ -131,3 +132,73 @@ def test_social_caption_credit_and_hashtag_attribution():
     )
     assert meta["caption"].endswith("Credit: Finanzfluss")
     assert "finanzfluss" in meta["hashtags"]
+
+
+def test_format_source_watermark_text_leads_with_the_platform():
+    assert (
+        format_source_watermark_text("MrBeast", platform="youtube")
+        == "Credit: YouTube · MrBeast"
+    )
+    assert (
+        format_source_watermark_text("papaplatte", platform="twitch")
+        == "Credit: Twitch · papaplatte"
+    )
+    # An upload has no platform to name.
+    assert format_source_watermark_text("MrBeast", platform="upload") == "Credit: MrBeast"
+    # Never name the platform twice, in any casing.
+    assert (
+        format_source_watermark_text("YouTube: MrBeast", platform="youtube")
+        == "Credit: YouTube: MrBeast"
+    )
+    assert (
+        format_source_watermark_text("MrBeast auf YouTube", platform="youtube")
+        == "Credit: MrBeast auf YouTube"
+    )
+    assert source_platform_label("youtube") == "YouTube"
+    assert source_platform_label("kick") == "Kick"
+    assert source_platform_label("video_url") is None
+    assert source_platform_label(None) is None
+
+
+def test_resolve_task_watermark_text_adds_the_source_platform():
+    assert (
+        resolve_task_watermark_text({"source_channel": "MrBeast"}, source_type="youtube")
+        == "Credit: YouTube · MrBeast"
+    )
+    assert (
+        resolve_task_watermark_text({}, fallback_channel="Papaplatte", source_type="twitch")
+        == "Credit: Twitch · Papaplatte"
+    )
+    # A hand-written credit stays exactly as the user typed it.
+    assert (
+        resolve_task_watermark_text(
+            {"source_channel": "AutoName", "watermark_text": "CustomHandle"},
+            source_type="youtube",
+        )
+        == "Credit: CustomHandle"
+    )
+
+
+def test_watermark_badge_is_larger_and_shows_platform_then_channel():
+    style_line, events = build_source_watermark_ass(
+        "Credit: YouTube · MrBeast",
+        video_width=1080,
+        video_height=1920,
+        output_duration=24.5,
+    )
+    font_px = int(style_line.split(",")[2])
+    # 0.042 * 1080 = 45 px: clearly bigger than the old 28 px badge.
+    assert font_px == 45
+    assert "YouTube" in events[0]
+    assert "MrBeast" in events[0]
+    assert " \\N " not in events[0]
+    assert events[0].index("YouTube") < events[0].index("MrBeast")
+
+
+def test_watermark_badge_scales_with_smaller_outputs():
+    style_line, _ = build_source_watermark_ass(
+        "MrBeast", video_width=1280, video_height=720, output_duration=10.0
+    )
+    font_px = int(style_line.split(",")[2])
+    assert font_px >= 24
+    assert font_px <= 52

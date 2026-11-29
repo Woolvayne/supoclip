@@ -885,6 +885,7 @@ class TaskService(ClipEditingMixin):
             watermark_text = resolve_task_watermark_text(
                 task_source_metadata,
                 fallback_channel=discovered_channel if isinstance(discovered_channel, str) else None,
+                source_type=source_type,
             )
 
             for i, segment in enumerate(segments_to_render):

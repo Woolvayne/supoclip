@@ -570,10 +570,40 @@ def build_hook_title_ass(
 
 
 SOURCE_WATERMARK_MAX_CHANNEL_CHARS = 40
+SOURCE_WATERMARK_MAX_TEXT_CHARS = 64
+
+# Platform names as viewers read them; the credit badge leads with this so a
+# clip always names where the footage came from before it names the creator.
+SOURCE_PLATFORM_LABELS: Dict[str, str] = {
+    "youtube": "YouTube",
+    "twitch": "Twitch",
+    "kick": "Kick",
+    "tiktok": "TikTok",
+    "instagram": "Instagram",
+    "vimeo": "Vimeo",
+    "facebook": "Facebook",
+    "soundcloud": "SoundCloud",
+}
 
 
-def format_source_watermark_text(channel_name: Optional[str]) -> Optional[str]:
-    """Return a clean creator-attribution label such as ``Credit: ChannelName``."""
+def source_platform_label(source_type: Optional[str]) -> Optional[str]:
+    """Return the viewer-facing platform name for a task's source type."""
+    if not isinstance(source_type, str):
+        return None
+    key = source_type.strip().lower()
+    if key in SOURCE_PLATFORM_LABELS:
+        return SOURCE_PLATFORM_LABELS[key]
+    if key in {"video_url", "url", "upload", "s3", "file"}:
+        return None
+    return None
+
+
+def format_source_watermark_text(
+    channel_name: Optional[str],
+    *,
+    platform: Optional[str] = None,
+) -> Optional[str]:
+    """Return a clean creator-attribution label such as ``Credit: YouTube · Channel``."""
     if not isinstance(channel_name, str):
         return None
     cleaned = re.sub(r"[\r\n\t]+", " ", channel_name)
@@ -592,11 +622,17 @@ def format_source_watermark_text(channel_name: Optional[str]) -> Optional[str]:
         rest = rest.strip()
         if not rest:
             return None
-        if len(rest) > SOURCE_WATERMARK_MAX_CHANNEL_CHARS:
-            rest = rest[: SOURCE_WATERMARK_MAX_CHANNEL_CHARS - 1].rstrip() + "…"
+        label = source_platform_label(platform)
+        if label and label.lower() not in rest.lower():
+            rest = f"{label} · {rest}"
+        if len(rest) > SOURCE_WATERMARK_MAX_TEXT_CHARS:
+            rest = rest[: SOURCE_WATERMARK_MAX_TEXT_CHARS - 1].rstrip() + "…"
         return f"{prefix.strip()}{sep}{rest}"
     if len(cleaned) > SOURCE_WATERMARK_MAX_CHANNEL_CHARS:
         cleaned = cleaned[: SOURCE_WATERMARK_MAX_CHANNEL_CHARS - 1].rstrip() + "…"
+    label = source_platform_label(platform)
+    if label and label.lower() not in cleaned.lower():
+        return f"Credit: {label} · {cleaned}"
     return f"Credit: {cleaned}"
 
 
@@ -604,13 +640,23 @@ def resolve_task_watermark_text(
     metadata: Optional[Dict[str, Any]],
     *,
     fallback_channel: Optional[str] = None,
+    source_type: Optional[str] = None,
 ) -> Optional[str]:
-    """Resolve the effective watermark text for a task from its source metadata."""
+    """Resolve the effective watermark text for a task from its source metadata.
+
+    The badge reads ``Credit: <Platform> · <Channel>`` so viewers see where the
+    footage came from and who made it. Custom ``watermark_text`` is kept as
+    typed; only the automatic channel credit gets the platform prefix.
+    """
     meta = metadata or {}
     if meta.get("source_watermark") is False:
         return None
-    candidate = meta.get("watermark_text") or meta.get("source_channel") or fallback_channel
-    return format_source_watermark_text(candidate)
+    custom = meta.get("watermark_text")
+    if isinstance(custom, str) and custom.strip():
+        return format_source_watermark_text(custom)
+    candidate = meta.get("source_channel") or fallback_channel
+    platform = source_type or meta.get("source_type")
+    return format_source_watermark_text(candidate, platform=platform)
 
 
 def build_source_watermark_ass(
@@ -642,8 +688,11 @@ def build_source_watermark_ass(
         wm_font = ass_font_name(wm_family)
 
     short_side = max(240, min(video_width, video_height))
-    wm_px = max(18, min(34, int(round(short_side * 0.026))))
-    bord_px = max(6, round(wm_px * 0.25))
+    # The credit is a readable badge, not a whisper: ~4.2% of the short side
+    # (35 px on a 1080-wide vertical) so the platform and channel stay legible
+    # on a phone without covering the picture.
+    wm_px = max(24, min(52, int(round(short_side * 0.042))))
+    bord_px = max(6, round(wm_px * 0.26))
     margin_x = max(28, int(video_width * 0.045))
     margin_v = (
         max(36, int(video_height * 0.065))
@@ -656,9 +705,16 @@ def build_source_watermark_ass(
         f"1,0,0,0,100,100,0,0,3,{bord_px},0,7,{margin_x},{margin_x},{margin_v},1"
     )
 
-    if label.startswith("Credit: "):
-        channel_part = escape_ass_text(label[len("Credit: ") :])
-        styled_text = f"{{\\c&H2AD4D4D8&\\b0}}Credit: {{\\c&H08FFFFFF&\\b1}}{channel_part}"
+    # "Credit: YouTube · Channel" -> faint label, then platform and creator in
+    # solid white, so the source line stays readable without shouting.
+    prefix_hit = next(
+        (p for p in ("Credit: ", "Quelle: ") if label.startswith(p)), None
+    )
+    if prefix_hit:
+        body = escape_ass_text(label[len(prefix_hit) :])
+        styled_text = (
+            f"{{\\c&H2AD4D4D8&\\b0}}{prefix_hit.strip()} {{\\c&H08FFFFFF&\\b1}}{body}"
+        )
     else:
         styled_text = f"{{\\c&H08FFFFFF&\\b1}}{escape_ass_text(label)}"
 

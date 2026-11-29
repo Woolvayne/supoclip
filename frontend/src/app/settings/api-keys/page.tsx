@@ -14,8 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Skeleton } from "@/components/ui/skeleton";
 import { authClient, useSession } from "@/lib/auth-client";
 import { useCopyText } from "@/lib/copy-text";
-import { GITHUB_URL } from "@/lib/site";
-import { KeyClientSetup } from "@/components/mcp-setup";
+import { GITHUB_URL, getPublicApiBaseUrl, isSelfHosted } from "@/lib/site";
+import { KeyClientSetup, Snippet } from "@/components/mcp-setup";
 import { AssistantConnect } from "@/components/assistant-connect";
 
 const DOCS = [
@@ -54,7 +54,19 @@ export default function ApiKeysPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [isSendingVerification, setIsSendingVerification] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
-  const emailVerified = session?.user?.emailVerified === true;
+  const [liveOrigin, setLiveOrigin] = useState<string | null>(null);
+  const selfHosted = isSelfHosted();
+  const autoConfirmEmail =
+    (process.env.NEXT_PUBLIC_AUTO_CONFIRM_EMAIL ?? "").trim().toLowerCase() === "true" ||
+    ((process.env.NEXT_PUBLIC_AUTO_CONFIRM_EMAIL ?? "").trim().toLowerCase() !== "false" &&
+      selfHosted);
+  const emailVerified = autoConfirmEmail || session?.user?.emailVerified === true;
+
+  useEffect(() => {
+    if (selfHosted && typeof window !== "undefined" && window.location.origin) {
+      setLiveOrigin(window.location.origin);
+    }
+  }, [selfHosted]);
 
   useEffect(() => {
     const verificationError = new URLSearchParams(window.location.search).get("error");
@@ -232,6 +244,67 @@ export default function ApiKeysPage() {
       )}
 
       <AssistantConnect />
+
+      {selfHosted && (
+        <section
+          className="mb-8 overflow-hidden rounded-xl border bg-card"
+          aria-labelledby="selfhost-api-endpoints-title"
+        >
+          <div className="space-y-4 p-5">
+            <div>
+              <h2 id="selfhost-api-endpoints-title" className="text-sm font-semibold">
+                REST API &amp; AI Agent Endpoints (Caddy URL)
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Use these HTTPS endpoints directly from AI agents, OpenAPI / GPT Actions, n8n, Make, or scripts with{" "}
+                <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+                  Authorization: Bearer sk_...
+                </code>{" "}
+                or{" "}
+                <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+                  x-api-key: sk_...
+                </code>
+                .
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">REST API Base URL</p>
+                <Snippet
+                  label="REST API Base URL"
+                  value={liveOrigin ? `${liveOrigin}/api/v1` : getPublicApiBaseUrl()}
+                />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">OpenAPI 3.1 Schema (AI Agents)</p>
+                <Snippet
+                  label="OpenAPI Schema URL"
+                  value={`${liveOrigin ? `${liveOrigin}/api/v1` : getPublicApiBaseUrl()}/openapi.json`}
+                />
+              </div>
+            </div>
+            <div className="min-w-0 space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Quick Test (cURL)</p>
+              <Snippet
+                label="cURL Example"
+                value={`curl -sS "${liveOrigin ? `${liveOrigin}/api/v1` : getPublicApiBaseUrl()}/tasks/" \\\n  -H "Authorization: Bearer sk_YOUR_API_KEY"`}
+              />
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button asChild size="sm" variant="outline">
+                <a
+                  href={`${liveOrigin ? `${liveOrigin}/api/v1` : getPublicApiBaseUrl()}/docs`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Interactive Swagger Docs
+                  <ArrowUpRight className="size-3.5 opacity-60" aria-hidden />
+                </a>
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="overflow-hidden rounded-xl border bg-card" aria-labelledby="api-keys-title">
         <div className="flex flex-wrap items-start justify-between gap-3 p-5">

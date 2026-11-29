@@ -29,6 +29,7 @@ from typing import Annotated, Any, Awaitable, Callable, Optional
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 
 try:  # Python 3.10 lacks typing.Literal niceties only in edge cases; import is fine.
@@ -49,10 +50,18 @@ CLIENT = SupoClipClient(SETTINGS)
 def _build_mcp() -> FastMCP:
     # Authentication is applied by the HTTP app (see http_app.py), identically
     # on every transport, rather than by FastMCP's own per-transport apps.
+    # Behind Caddy / reverse proxies, allow public Host headers when Bearer auth
+    # or an explicit public URL is configured.
+    transport_security = (
+        TransportSecuritySettings(enable_dns_rebinding_protection=False)
+        if (SETTINGS.mcp_require_bearer_auth or SETTINGS.mcp_public_url)
+        else None
+    )
     return FastMCP(
         "supoclip_mcp",
         host=SETTINGS.mcp_host,
         port=SETTINGS.mcp_port,
+        transport_security=transport_security,
     )
 
 
@@ -1093,6 +1102,55 @@ async def supoclip_delete_task(
         str: JSON ``{"message": str}``.
     """
     data = await _client().request("DELETE", f"/tasks/{task_id}")
+    return _json(data)
+
+
+@mcp.tool(
+    name="supoclip_list_channel_workflows",
+    annotations={
+        "title": "List Automated Channel Workflows",
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+)
+@tool_errors
+async def supoclip_list_channel_workflows() -> str:
+    """List automated YouTube channel clipping & publishing workflows for the workspace.
+
+    Returns:
+        str: JSON ``{"workflows": [...], "destinations": [...], ...}``.
+    """
+    data = await _client().request("GET", "/auto-clip/workflows")
+    return _json(data)
+
+
+@mcp.tool(
+    name="supoclip_trigger_channel_workflow",
+    annotations={
+        "title": "Trigger Automated Channel Workflow Now",
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": True,
+    },
+)
+@tool_errors
+async def supoclip_trigger_channel_workflow(
+    workflow_id: Annotated[
+        str, Field(description="The automated channel workflow id to check/run now.", min_length=1)
+    ],
+) -> str:
+    """Immediately check a watched YouTube channel workflow for new videos and queue clipping.
+
+    Args:
+        workflow_id: The workflow id from ``supoclip_list_channel_workflows``.
+
+    Returns:
+        str: JSON run summary from ``POST /auto-clip/workflows/{workflow_id}/run``.
+    """
+    data = await _client().request("POST", f"/auto-clip/workflows/{workflow_id}/run")
     return _json(data)
 
 

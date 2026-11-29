@@ -49,10 +49,24 @@ async def _get_session_context(request: Request, db: AsyncSession) -> AuthContex
     return await resolve_auth_context(request, db, get_config(), session_only=True)
 
 
+async def _ensure_email_confirmed_if_enabled(user: User | None, db: AsyncSession) -> None:
+    """Automatically confirm unverified accounts when AUTO_CONFIRM_EMAIL / SELF_HOST is active."""
+    if user is None or getattr(user, "emailVerified", False):
+        return
+    if not getattr(get_config(), "auto_confirm_email", False):
+        return
+    user.emailVerified = True
+    if hasattr(db, "commit"):
+        await db.commit()
+
+
 @router.get("/")
 async def list_api_keys(request: Request, db: AsyncSession = Depends(get_db)):
     """List the active workspace's API keys (metadata only, no secrets)."""
     ctx = await _get_session_context(request, db)
+    if getattr(get_config(), "auto_confirm_email", False):
+        user_result = await db.execute(select(User).where(User.id == ctx.user_id))
+        await _ensure_email_confirmed_if_enabled(user_result.scalar_one_or_none(), db)
     service = ApiKeyService(db)
     keys = await service.list_api_keys(
         ctx.user_id, **({"team_id": ctx.team_id} if ctx.team_id else {})
@@ -81,6 +95,7 @@ async def create_api_key(request: Request, db: AsyncSession = Depends(get_db)):
     user = user_result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    await _ensure_email_confirmed_if_enabled(user, db)
     if not user.emailVerified:
         raise HTTPException(
             status_code=403,

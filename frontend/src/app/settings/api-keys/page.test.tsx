@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import ApiKeysPage from "./page";
 
@@ -115,4 +115,27 @@ it("selects the new key when the clipboard blocks the copy", async () => {
   expect(document.execCommand).toHaveBeenCalledWith("copy");
   expect(window.getSelection()?.toString()).toBe("sk_only-once");
   expect(key.contains(window.getSelection()?.anchorNode ?? null)).toBe(true);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+it("auto-confirms email and displays Caddy REST API + MCP URLs in self-host mode", async () => {
+  vi.stubEnv("NEXT_PUBLIC_SELF_HOST", "true");
+  vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://89-144-42-185.sslip.io:1978");
+  mocks.verified = false;
+  vi.mocked(fetch).mockImplementation(async (_url, options) => new Response(JSON.stringify(
+    options?.method === "POST" ? { api_key: { key: "sk_caddy_agent" } } : { api_keys: [] }
+  ), { status: 200 }));
+
+  render(<ApiKeysPage />);
+  expect(screen.queryByRole("button", { name: "Send verification email" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Create key" })).toBeEnabled();
+  expect(screen.getByText("REST API & AI Agent Endpoints (Caddy URL)")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Create$/ }));
+  await screen.findByText("sk_caddy_agent");
+  expect(screen.getByRole("tab", { name: "REST API (cURL)" })).toBeInTheDocument();
 });

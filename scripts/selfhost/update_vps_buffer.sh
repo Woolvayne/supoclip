@@ -34,13 +34,14 @@ stop_supoclip_processes() {
   pkill -f "[s]rc.workers.tasks.WorkerSettings" >/dev/null 2>&1 || true
   pkill -f "[s]rc.workers.cron_worker.CronWorkerSettings" >/dev/null 2>&1 || true
   pkill -f "[s]rc.workers.ai_worker.AIWorkerSettings" >/dev/null 2>&1 || true
+  pkill -f "[s]upoclip_mcp.server" >/dev/null 2>&1 || true
   pkill -f "[u]vicorn src.main:app" >/dev/null 2>&1 || true
   pkill -f "^next-server" >/dev/null 2>&1 || true
   pkill -f "[s]erver-request-timeout.cjs" >/dev/null 2>&1 || true
 
   local port_pids=""
   if command -v ss >/dev/null 2>&1; then
-    port_pids="$(ss -tlnp '( sport = :3107 or sport = :8000 )' 2>/dev/null | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u || true)"
+    port_pids="$(ss -tlnp '( sport = :3107 or sport = :8000 or sport = :9100 )' 2>/dev/null | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u || true)"
     for p in ${port_pids}; do
       kill "${p}" >/dev/null 2>&1 || true
     done
@@ -48,15 +49,17 @@ stop_supoclip_processes() {
   if command -v fuser >/dev/null 2>&1; then
     fuser -k 3107/tcp >/dev/null 2>&1 || true
     fuser -k 8000/tcp >/dev/null 2>&1 || true
+    fuser -k 9100/tcp >/dev/null 2>&1 || true
   fi
   sleep 1
 
-  if (echo >/dev/tcp/127.0.0.1/3107) >/dev/null 2>&1 || (echo >/dev/tcp/127.0.0.1/8000) >/dev/null 2>&1; then
+  if (echo >/dev/tcp/127.0.0.1/3107) >/dev/null 2>&1 || (echo >/dev/tcp/127.0.0.1/8000) >/dev/null 2>&1 || (echo >/dev/tcp/127.0.0.1/9100) >/dev/null 2>&1; then
     pkill -9 -f "^next-server" >/dev/null 2>&1 || true
     pkill -9 -f "[s]erver-request-timeout.cjs" >/dev/null 2>&1 || true
     pkill -9 -f "[u]vicorn src.main:app" >/dev/null 2>&1 || true
+    pkill -9 -f "[s]upoclip_mcp.server" >/dev/null 2>&1 || true
     if command -v ss >/dev/null 2>&1; then
-      port_pids="$(ss -tlnp '( sport = :3107 or sport = :8000 )' 2>/dev/null | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u || true)"
+      port_pids="$(ss -tlnp '( sport = :3107 or sport = :8000 or sport = :9100 )' 2>/dev/null | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u || true)"
       for p in ${port_pids}; do
         kill -9 "${p}" >/dev/null 2>&1 || true
       done
@@ -64,6 +67,7 @@ stop_supoclip_processes() {
     if command -v fuser >/dev/null 2>&1; then
       fuser -k -9 3107/tcp >/dev/null 2>&1 || true
       fuser -k -9 8000/tcp >/dev/null 2>&1 || true
+      fuser -k -9 9100/tcp >/dev/null 2>&1 || true
     fi
     sleep 1
   fi
@@ -124,6 +128,7 @@ rand_hex() {
 PG_PASS="${PG_PASS:-$(rand_hex)}"
 AUTH_SEC="${AUTH_SEC:-$(rand_hex)}"
 BACK_SEC="${BACK_SEC:-$(rand_hex)}"
+MCP_SEC="${MCP_SEC:-$(rand_hex)}"
 ENC_SEC="${ENC_SEC:-$(python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())' 2>/dev/null || rand_hex)}"
 OPENROUTER_KEY="${OPENROUTER_KEY:-${OPENROUTER_API_KEY:-}}"
 FX_MODE="${FX_MODE:-off}"
@@ -135,6 +140,7 @@ SSLIP_HOST="${SSLIP_HOST}"
 PG_PASS="${PG_PASS}"
 AUTH_SEC="${AUTH_SEC}"
 BACK_SEC="${BACK_SEC}"
+MCP_SEC="${MCP_SEC}"
 ENC_SEC="${ENC_SEC}"
 OPENROUTER_KEY="${OPENROUTER_KEY}"
 FX_MODE="${FX_MODE}"
@@ -289,9 +295,10 @@ su - postgres -c "psql -c \"ALTER USER supoclip WITH PASSWORD '${PG_PASS}';\"" >
 su - postgres -c "psql -tc \"SELECT 1 FROM pg_database WHERE datname='supoclip'\" | grep -q 1 || psql -c \"CREATE DATABASE supoclip OWNER supoclip;\"" >/dev/null 2>&1 || true
 su - postgres -c "psql -d supoclip -c \"DELETE FROM app_settings WHERE setting_key IN ('LLM', 'RERANK_LLM', 'AI_EDIT_MODEL', 'EDIT_PLAN_LLM', 'OLLAMA_BASE_URL', 'OLLAMA_API_KEY');\"" >/dev/null 2>&1 || true
 
-USER_COUNT="$(su - postgres -c "psql -d supoclip -tAc 'SELECT count(*) FROM \"user\";'" 2>/dev/null | tr -d '[:space:]' || echo "0")"
+USER_COUNT="$(su - postgres -c "psql -d supoclip -tAc 'SELECT count(*) FROM users;'" 2>/dev/null | tr -d '[:space:]' || echo "0")"
 if [[ "${USER_COUNT}" =~ ^[0-9]+$ ]] && (( USER_COUNT > 0 )); then
   DISABLE_SIGN_UP_VAL="true"
+  su - postgres -c "psql -d supoclip -c 'UPDATE users SET \"emailVerified\" = TRUE, \"updatedAt\" = CURRENT_TIMESTAMP WHERE \"emailVerified\" IS DISTINCT FROM TRUE;'" >/dev/null 2>&1 || true
 else
   DISABLE_SIGN_UP_VAL="false"
 fi
@@ -361,13 +368,18 @@ else
   echo "    [OK] Python .venv erfolgreich eingerichtet."
 fi
 
+if ! "${APP_DIR}/backend/.venv/bin/python" -c "import mcp" >/dev/null 2>&1; then
+  echo "    [REPAIR] Installiere fehlendes MCP-Server-Paket einmalig in .venv..."
+  venv_install_pkgs "mcp>=1.30.0,<2" || true
+fi
+
 (
   cd "${APP_DIR}/backend"
-  DATABASE_URL="${ASYNC_DB_URL}" SELF_HOST=true "${APP_DIR}/backend/.venv/bin/python" -c "
+  DATABASE_URL="${ASYNC_DB_URL}" SELF_HOST=true AUTO_CONFIRM_EMAIL=true "${APP_DIR}/backend/.venv/bin/python" -c "
 import asyncio
 from src.database import init_db
 asyncio.run(init_db())
-print('    [OK] Datenbank-Schema verifiziert.')
+print('    [OK] Datenbank-Schema & Auto-Email-Bestaetigung verifiziert.')
 "
 )
 
@@ -455,6 +467,8 @@ else
     export SKIP_LINT=1
     export NODE_OPTIONS="--max-old-space-size=2560"
     export NEXT_PUBLIC_SELF_HOST="true"
+    export AUTO_CONFIRM_EMAIL="true"
+    export NEXT_PUBLIC_AUTO_CONFIRM_EMAIL="true"
     export NEXT_PUBLIC_APP_URL="${PRIMARY_URL}"
     export NEXT_PUBLIC_API_URL="/direct-api"
     export NEXT_PUBLIC_SOCIAL_PUBLISHING="live"
@@ -462,7 +476,9 @@ else
     export BETTER_AUTH_SECRET="${AUTH_SEC}"
     export BETTER_AUTH_URL="${PRIMARY_URL}"
     export BACKEND_AUTH_SECRET="${BACK_SEC}"
+    export MCP_OAUTH_SECRET="${MCP_SEC}"
     export BACKEND_INTERNAL_URL="http://127.0.0.1:8000"
+    export MCP_INTERNAL_URL="http://127.0.0.1:9100"
     ${BUILD_LIMIT_PREFIX[@]+"${BUILD_LIMIT_PREFIX[@]}"} "${PNPM_BIN[@]}" exec next build --no-lint
   )
   echo "${FRONTEND_HASH}" > "${APP_DIR}/frontend/.next/.supoclip_frontend_hash"
@@ -620,6 +636,8 @@ fi
 export SELF_HOST=true
 export SELF_HOST_VERBOSE_ERRORS=true
 export NEXT_PUBLIC_SELF_HOST=true
+export AUTO_CONFIRM_EMAIL=true
+export NEXT_PUBLIC_AUTO_CONFIRM_EMAIL=true
 export NODE_ENV=production
 export NEXT_TELEMETRY_DISABLED=1
 export PYTHONPATH=/opt/supoclip/backend
@@ -674,7 +692,9 @@ export BETTER_AUTH_SECRET="${AUTH_SEC}"
 export BETTER_AUTH_URL="${MAIN_URL}"
 export BETTER_AUTH_TRUSTED_ORIGINS="${ALL_ORIGINS}"
 export BACKEND_AUTH_SECRET="${BACK_SEC}"
+export MCP_OAUTH_SECRET="${MCP_SEC:-}"
 export BACKEND_INTERNAL_URL="http://127.0.0.1:8000"
+export MCP_INTERNAL_URL="http://127.0.0.1:9100"
 export APP_SETTINGS_ENCRYPTION_KEY="${ENC_SEC}"
 export NEXT_PUBLIC_APP_URL="${MAIN_URL}"
 export NEXT_PUBLIC_API_URL="${API_URL}"
@@ -702,6 +722,11 @@ while true; do
   if ! pgrep -f "[u]vicorn src.main:app" >/dev/null 2>&1 \
      && ! (echo >/dev/tcp/127.0.0.1/8000) >/dev/null 2>&1; then
     (cd /opt/supoclip/backend && SUPOCLIP_MAX_CPU_CORES="" DATABASE_URL="$ASYNC_DB_URL" SUPOCLIP_SERVICE=backend .venv/bin/uvicorn src.main:app --host 0.0.0.0 --port 8000 >>/var/log/supoclip/backend.log 2>&1 &)
+  fi
+  if [ -d /opt/supoclip/mcp/src ] \
+     && ! pgrep -f "[s]upoclip_mcp.server" >/dev/null 2>&1 \
+     && ! (echo >/dev/tcp/127.0.0.1/9100) >/dev/null 2>&1; then
+    (cd /opt/supoclip/backend && PYTHONPATH="/opt/supoclip/mcp/src:/opt/supoclip/backend" SUPOCLIP_MCP_TRANSPORT=http SUPOCLIP_MCP_HOST=0.0.0.0 SUPOCLIP_MCP_PORT=9100 SUPOCLIP_MCP_REQUIRE_BEARER_AUTH=true SUPOCLIP_API_URL="http://127.0.0.1:8000" SUPOCLIP_APP_URL="$MAIN_URL" SUPOCLIP_MCP_PUBLIC_URL="$MAIN_URL" MCP_OAUTH_SECRET="${MCP_SEC:-}" .venv/bin/python -m supoclip_mcp.server >>/var/log/supoclip/mcp.log 2>&1 &)
   fi
   if ! pgrep -f "[s]rc.workers.run_workers" >/dev/null 2>&1; then
     (cd /opt/supoclip/backend && ${WORKER_LIMIT_PREFIX[@]+"${WORKER_LIMIT_PREFIX[@]}"} env DATABASE_URL="$ASYNC_DB_URL" SUPOCLIP_SERVICE=worker .venv/bin/python -m src.workers.run_workers >>/var/log/supoclip/worker.log 2>&1 &)

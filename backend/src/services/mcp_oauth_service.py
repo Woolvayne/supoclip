@@ -185,6 +185,13 @@ class McpOAuthService:
         user = (await self.db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
         if user is None:
             raise McpOAuthError("user_not_found", "User not found.", 404)
+        if not getattr(user, "emailVerified", False):
+            from ..config import get_config
+
+            if getattr(get_config(), "auto_confirm_email", False):
+                user.emailVerified = True
+                if hasattr(self.db, "commit"):
+                    await self.db.commit()
         return user
 
     async def _active_key_count(self, user_id: str) -> int:

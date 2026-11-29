@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { createTextProxyResponse, fetchBackend } from "@/server/backend-api";
+import {
+  createTextProxyResponse,
+  extractApiKeyHeaders,
+  fetchBackend,
+} from "@/server/backend-api";
 import { getServerSession } from "@/server/session";
 
 const SAFE_PATH_SEGMENT = /^[A-Za-z0-9_-]+$/;
@@ -9,8 +13,9 @@ async function proxy(
   request: Request,
   { params }: { params: Promise<{ path?: string[] }> },
 ) {
-  const session = await getServerSession();
-  if (!session?.user?.id) {
+  const apiKeyHeaders = extractApiKeyHeaders(request);
+  const session = apiKeyHeaders ? null : await getServerSession();
+  if (!apiKeyHeaders && !session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -27,9 +32,10 @@ async function proxy(
 
   const upstream = await fetchBackend(target, {
     method: request.method,
-    userId: session.user.id,
+    ...(session?.user?.id ? { userId: session.user.id } : {}),
     extraHeaders: {
       ...(body ? { "Content-Type": request.headers.get("content-type") || "application/json" } : {}),
+      ...(apiKeyHeaders ?? {}),
     },
     body,
     cache: "no-store",

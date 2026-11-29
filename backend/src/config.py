@@ -228,6 +228,16 @@ class Config:
 
         self.self_host = self._get_bool_env("SELF_HOST", True)
         self.monetization_enabled = not self.self_host
+        raw_auto_confirm_email = os.getenv("AUTO_CONFIRM_EMAIL")
+        if raw_auto_confirm_email is not None and raw_auto_confirm_email.strip() != "":
+            self.auto_confirm_email = self._get_bool_env("AUTO_CONFIRM_EMAIL", True)
+        else:
+            self.auto_confirm_email = os.getenv("SELF_HOST", "").strip().lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }
         self.backend_auth_secret = self._get_optional_env("BACKEND_AUTH_SECRET")
         # Shared with the MCP server; enables its OAuth endpoints (/internal/mcp-oauth).
         self.mcp_oauth_secret = self._get_optional_env("MCP_OAUTH_SECRET")

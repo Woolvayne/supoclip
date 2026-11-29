@@ -8,24 +8,24 @@ For exact schemas and interactive testing, also use FastAPI docs at `http://loca
 
 Agents and scripts authenticate with a personal API key. Create one in the app under **Agents & API** (`/settings/api-keys`); the plaintext `sk_...` key is shown exactly once, and only its SHA-256 hash is stored.
 
-Creating a key requires a verified email address. Use **Send verification email**
-on that page, follow the one-hour link, then refresh your verification status.
-The backend returns `403` before minting a key or sending its notification if
-the database user is unverified. Existing keys, listing, revocation and ordinary
-sign-in continue to work. Self-hosted installations also need SES configured to
-deliver verification links; existing users are not automatically marked verified.
+Creating a key requires a verified email address on hosted cloud deployments.
+In self-hosted deployments (`SELF_HOST=true` / `AUTO_CONFIRM_EMAIL=true`),
+both existing and newly created user accounts are automatically marked
+`emailVerified = true` on startup and sign-up without requiring Amazon SES
+(set `AUTO_CONFIRM_EMAIL=false` and `NEXT_PUBLIC_AUTO_CONFIRM_EMAIL=false` if
+you explicitly want SES verification links on a self-hosted instance).
 
-Send it to the backend (hosted: `https://api.supoclip.com`, self-hosted: your backend URL) with either header:
+Send your API key to the backend (hosted: `https://api.supoclip.com`, self-hosted Caddy URL: `https://<your-domain>/api/v1` or `https://<your-domain>/direct-api`) with either header:
 
 ```bash
 curl https://api.supoclip.com/tasks/ \
   -H "Authorization: Bearer sk_..."
 
-curl https://api.supoclip.com/tasks/ \
+curl https://<your-caddy-domain>/api/v1/tasks/ \
   -H "x-api-key: sk_..."
 ```
 
-API keys authenticate `/tasks/*`, `/fonts` and `/upload`. Revoking a key in the app takes effect immediately. For AI agents (Claude, Cursor and other MCP clients), use the [SupoClip MCP server](../mcp/README.md), which wraps this API. The hosted server is at `https://mcp.supoclip.com/mcp` with the same key as a header:
+API keys authenticate `/tasks/*`, `/auto-clip/*`, `/social/*`, `/fonts`, and `/upload`. Interactive OpenAPI 3.1 docs and schema are served at `/api/v1/docs` and `/api/v1/openapi.json` (or `/direct-api/docs` and `/direct-api/openapi.json`). Revoking a key in the app takes effect immediately. For AI agents (Claude, ChatGPT, Grok, Cursor and other MCP clients), use the [SupoClip MCP server](../mcp/README.md) (hosted: `https://mcp.supoclip.com/mcp`, self-hosted Caddy URL: `https://<your-caddy-domain>/mcp`) with the same key as a header:
 
 ```bash
 claude mcp add --transport http supoclip https://mcp.supoclip.com/mcp --header "Authorization: Bearer sk_..."

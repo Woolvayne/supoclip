@@ -139,5 +139,12 @@
   "loopItemRunning": "Renderizando…",
   "loopItemCompleted": "Listo ({clips} clips)",
   "loopItemFailed": "Error",
-  "loopItemSkipped": "Omitido"
+  "loopItemSkipped": "Omitido",
+  "publishScheduleLabel": "Programación de publicaciones",
+  "publishScheduleInterval": "Intervalo fijo",
+  "publishScheduleTimes": "Horas fijas",
+  "publishTimesLabel": "Horas (24 h)",
+  "publishTimesAddLabel": "Añadir una hora",
+  "publishTimesHint": "Primer clip a las {times}: el siguiente a la hora siguiente y después otra vez desde el principio al día siguiente. Las horas son en {timezone}.",
+  "badgeScheduledTimes": "Programado · {times}"
 }

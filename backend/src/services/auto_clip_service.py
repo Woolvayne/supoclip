@@ -324,6 +324,9 @@ def _public_workflow(row: Any) -> Dict[str, Any]:
             if getattr(row, "max_clips_to_publish", None) is not None
             else 3
         ),
+        "publish_times": [
+            str(value) for value in (getattr(row, "publish_times", None) or [])
+        ],
         "target_account_ids": account_ids,
         "clip_length": getattr(row, "clip_length", None) or "auto",
         "caption_template": getattr(row, "caption_template", None) or "default",
@@ -398,6 +401,15 @@ def _parse_workflow_options(data: Dict[str, Any], *, partial: bool = False) -> D
         except (TypeError, ValueError) as exc:
             raise AutoClipError(422, "initial_delay_minutes must be an integer.") from exc
         out["initial_delay_minutes"] = max(0, min(1440, delay))
+
+    if "publish_times" in data or not partial:
+        from .publish_schedule import normalize_publish_times
+
+        raw_times = data.get("publish_times")
+        times = normalize_publish_times(raw_times)
+        if raw_times and not times:
+            raise AutoClipError(422, "publish_times must contain 24h times such as 19:00.")
+        out["publish_times"] = times
 
     if "max_clips_to_publish" in data or not partial:
         try:
@@ -648,6 +660,7 @@ class AutoClipService:
             schedule_interval_minutes=opts["schedule_interval_minutes"],
             initial_delay_minutes=opts["initial_delay_minutes"],
             max_clips_to_publish=opts["max_clips_to_publish"],
+            publish_times=opts["publish_times"],
             target_account_ids=opts["target_account_ids"],
             clip_length=opts["clip_length"],
             caption_template=opts["caption_template"],
@@ -1113,6 +1126,12 @@ class AutoClipService:
         publish_mode = getattr(row, "publish_mode", None) or "off"
         schedule_interval = int(getattr(row, "schedule_interval_minutes", 120) or 120)
         initial_delay = int(getattr(row, "initial_delay_minutes", 0) or 0)
+        publish_times = [
+            str(value) for value in (getattr(row, "publish_times", None) or [])
+        ]
+        publish_timezone = (
+            getattr(row, "check_timezone", None) or DEFAULT_CHECK_TIMEZONE
+        )
         max_clips = int(
             getattr(row, "max_clips_to_publish", 3)
             if getattr(row, "max_clips_to_publish", None) is not None
@@ -1148,6 +1167,8 @@ class AutoClipService:
                     "auto_schedule_interval_minutes": schedule_interval,
                     "auto_initial_delay_minutes": initial_delay,
                     "auto_max_clips_to_publish": max_clips,
+                    "auto_publish_times": publish_times,
+                    "auto_publish_timezone": publish_timezone,
                     "auto_target_account_ids": target_account_ids,
                     **({"auto_webhook_url": webhook_url} if webhook_url else {}),
                 }
@@ -1196,6 +1217,10 @@ async def run_post_task_workflow_actions(
     publish_mode = str(meta.get("auto_publish_mode") or "off").strip().lower()
     schedule_interval = int(meta.get("auto_schedule_interval_minutes") or 120)
     initial_delay = int(meta.get("auto_initial_delay_minutes") or 0)
+    publish_times = [str(value) for value in (meta.get("auto_publish_times") or [])]
+    publish_timezone = str(
+        meta.get("auto_publish_timezone") or DEFAULT_CHECK_TIMEZONE
+    )
     max_clips = int(
         meta["auto_max_clips_to_publish"]
         if "auto_max_clips_to_publish" in meta and meta["auto_max_clips_to_publish"] is not None
@@ -1218,6 +1243,12 @@ async def run_post_task_workflow_actions(
             publish_mode = str(workflow_row.publish_mode or "off").strip().lower()
             schedule_interval = int(workflow_row.schedule_interval_minutes or 120)
             initial_delay = int(workflow_row.initial_delay_minutes or 0)
+            publish_times = [
+                str(value) for value in (workflow_row.publish_times or [])
+            ]
+            publish_timezone = (
+                workflow_row.check_timezone or DEFAULT_CHECK_TIMEZONE
+            )
             max_clips = int(
                 workflow_row.max_clips_to_publish
                 if workflow_row.max_clips_to_publish is not None
@@ -1265,6 +1296,8 @@ async def run_post_task_workflow_actions(
                 mode="staggered" if publish_mode == "scheduled" else "now",
                 interval_minutes=schedule_interval,
                 initial_delay_minutes=initial_delay if publish_mode == "scheduled" else 0,
+                publish_times=publish_times if publish_mode == "scheduled" else None,
+                timezone_name=publish_timezone,
                 team_id=team_id,
             )
             summary["social"] = {

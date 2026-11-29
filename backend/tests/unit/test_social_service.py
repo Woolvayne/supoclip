@@ -2006,3 +2006,99 @@ async def test_auto_publish_staggered_and_single_clip_with_auto_caption_and_hash
     assert all(p["status"] == "scheduled" and p["scheduled_for"] is not None for p in clip3_posts)
 
 
+
+
+async def test_auto_publish_uses_fixed_clock_times(service, monkeypatch, tmp_path):
+    """Posts land at 19:00, then 20:00 (local time), not "an hour from now"."""
+    from unittest.mock import AsyncMock
+    from datetime import timedelta
+    from src.services import social_caption_service
+    from src.services.publish_schedule import resolve_timezone
+    from src.social.buffer import BufferProvider
+
+    service.config.self_host = True
+    service.config.social_publishing_providers = ("youtube", "buffer")
+    monkeypatch.setattr(service, "can_schedule", AsyncMock(return_value=True))
+
+    clip2_path = tmp_path / "clip2.mp4"
+    clip2_path.write_bytes(b"video2")
+    service.clip_repo.clips["clip-2"] = {
+        "id": "clip-2",
+        "task_id": "task-1",
+        "file_path": str(clip2_path),
+        "hook_title": "Hook Two",
+        "hook_type": "statement",
+        "text": "Zweiter Clip Transkript",
+        "duration": 25.0,
+        "virality_score": 85,
+        "clip_order": 2,
+    }
+    service.repo.clips = service.clip_repo.clips
+
+    buf_provider = BufferProvider()
+    monkeypatch.setattr(
+        buf_provider,
+        "list_channels",
+        lambda token: [
+            AccountProfile(
+                external_account_id="ch_tt",
+                display_name="TikTok · @demo",
+                username="demo",
+                metadata={"channel_id": "ch_tt", "service": "tiktok"},
+            )
+        ],
+    )
+    monkeypatch.setattr(social_module, "get_provider", lambda name, cfg=None: buf_provider)
+    await service.connect_buffer_api_key("user-1", "buf-key-123")
+
+    monkeypatch.setattr(
+        social_caption_service,
+        "generate_social_post_metadata",
+        AsyncMock(
+            side_effect=lambda _key, clip, _prov, **kw: {
+                "title": clip["hook_title"],
+                "caption": f"Caption {clip['id']}",
+                "hashtags": ["shorts"],
+            }
+        ),
+    )
+
+    result = await service.auto_publish_clips(
+        "user-1",
+        task_id="task-1",
+        mode="staggered",
+        interval_minutes=15,
+        publish_times=["19:00", "20:00"],
+        timezone_name="Europe/Berlin",
+    )
+
+    assert result["clips_published_or_scheduled"] == 2
+    scheduled = {p["clip_id"]: p for p in result["posts"]}
+    berlin = resolve_timezone("Europe/Berlin")
+
+    def as_berlin(value):
+        when = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+        return when.astimezone(berlin)
+
+    first = as_berlin(scheduled["clip-1"]["scheduled_for"])
+    second = as_berlin(scheduled["clip-2"]["scheduled_for"])
+
+    assert scheduled["clip-1"]["status"] == "scheduled"
+    assert scheduled["clip-2"]["status"] == "scheduled"
+    # Only the configured wall-clock times, in order, both in the future.
+    assert (first.hour, first.minute) in {(19, 0), (20, 0)}
+    assert (second.hour, second.minute) in {(19, 0), (20, 0)}
+    assert second > first
+    assert second - first <= timedelta(hours=25)
+    assert first > datetime.now(first.tzinfo)
+
+
+async def test_auto_publish_rejects_unparsable_publish_times(service, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(service, "can_schedule", AsyncMock(return_value=True))
+    service.config.self_host = True
+    with pytest.raises(SocialValidationError):
+        await service.auto_publish_clips(
+            "user-1", task_id="task-1", mode="staggered", publish_times=["late-ish"]
+        )

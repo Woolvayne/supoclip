@@ -24,7 +24,6 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { AppShell } from "@/components/app/app-shell";
 import { WorkLoopPanel } from "@/components/work-loop-panel";
 import { parseApiError } from "@/lib/api-error";
 import { useSession } from "@/lib/auth-client";
@@ -1095,829 +1094,825 @@ export default function WorkflowsPage() {
 
   if (isPending || !session?.user) {
     return (
-      <AppShell>
-        <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
-          <div className="h-7 w-40 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
-        </div>
-      </AppShell>
+      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+        <div className="h-7 w-40 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
+      </div>
     );
   }
 
   return (
-    <AppShell>
-      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
-        <header className="mb-6">
-          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>{t("zeroGoogleBadge")}</span>
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">
-            {t("title")}
-          </h1>
-          <p className="mt-1 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-            {t("subtitle")}
-          </p>
+    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
+      <header className="mb-6">
+        <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          <span>{t("zeroGoogleBadge")}</span>
+        </div>
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">
+          {t("title")}
+        </h1>
+        <p className="mt-1 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+          {t("subtitle")}
+        </p>
 
-          <div className="mt-4 inline-flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="mt-4 inline-flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+          <button
+            type="button"
+            onClick={() => setActiveTab("loop")}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              activeTab === "loop"
+                ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+            }`}
+          >
+            <ListOrdered className="h-3.5 w-3.5" />
+            <span>{t("tabWorkLoop")}</span>
+            {activeLoopsCount > 0 ? (
+              <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {activeLoopsCount}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("channels")}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              activeTab === "channels"
+                ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+            }`}
+          >
+            <Youtube className="h-3.5 w-3.5" />
+            <span>{t("tabChannels")}</span>
+            {workflows.length > 0 ? (
+              <span className="rounded-full bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200">
+                {workflows.length}
+              </span>
+            ) : null}
+          </button>
+        </div>
+      </header>
+
+      <div className={activeTab === "loop" ? "block" : "hidden"}>
+        <WorkLoopPanel
+          connections={connections}
+          initialUrls={initialLoopUrls}
+          onActiveCountChange={setActiveLoopsCount}
+        />
+      </div>
+
+      <div className={activeTab === "channels" ? "block" : "hidden"}>
+      {/* Global Daily Clock-Time Check Schedule & Sequential Queue Card */}
+      <section className="mb-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                {t("globalScheduleTitle")}
+              </h2>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+              {t("globalScheduleDesc")}
+            </p>
+          </div>
+
+          {workflows.length > 0 ? (
             <button
               type="button"
-              onClick={() => setActiveTab("loop")}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                activeTab === "loop"
-                  ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
-                  : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-              }`}
+              disabled={checkingAll}
+              onClick={() => void handleCheckAllNow()}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-zinc-50 px-3.5 text-xs font-semibold text-zinc-900 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700"
             >
-              <ListOrdered className="h-3.5 w-3.5" />
-              <span>{t("tabWorkLoop")}</span>
-              {activeLoopsCount > 0 ? (
-                <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                  {activeLoopsCount}
-                </span>
-              ) : null}
+              {checkingAll ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ListOrdered className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {checkingAll ? t("checkingAllNow") : t("checkAllNow")}
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("channels")}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                activeTab === "channels"
-                  ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
-                  : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-              }`}
-            >
-              <Youtube className="h-3.5 w-3.5" />
-              <span>{t("tabChannels")}</span>
-              {workflows.length > 0 ? (
-                <span className="rounded-full bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200">
-                  {workflows.length}
-                </span>
-              ) : null}
-            </button>
-          </div>
-        </header>
-
-        <div className={activeTab === "loop" ? "block" : "hidden"}>
-          <WorkLoopPanel
-            connections={connections}
-            initialUrls={initialLoopUrls}
-            onActiveCountChange={setActiveLoopsCount}
-          />
+          ) : null}
         </div>
 
-        <div className={activeTab === "channels" ? "block" : "hidden"}>
-        {/* Global Daily Clock-Time Check Schedule & Sequential Queue Card */}
-        <section className="mb-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <Clock className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                  {t("globalScheduleTitle")}
-                </h2>
+        <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+          {(
+            [
+              {
+                id: "scheduled_times" as const,
+                icon: Clock,
+                title: t("checkModeScheduledTitle"),
+                desc: t("checkModeScheduledDesc"),
+              },
+              {
+                id: "continuous" as const,
+                icon: RefreshCw,
+                title: t("checkModeContinuousTitle"),
+                desc: t("checkModeContinuousDesc"),
+              },
+            ] as const
+          ).map((opt) => {
+            const Icon = opt.icon;
+            const active = globalCheckMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setGlobalCheckMode(opt.id)}
+                className={`flex flex-col items-start rounded-xl border p-3 text-left transition ${
+                  active
+                    ? "border-zinc-950 bg-zinc-950/5 ring-1 ring-zinc-950 dark:border-white dark:bg-white/10 dark:ring-white"
+                    : "border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-950 dark:text-white">
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{opt.title}</span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  {opt.desc}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {globalCheckMode === "scheduled_times" ? (
+          <div className="mt-4 space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/80 p-3.5 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  {t("checkTimesLabel")}
+                </label>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  {globalCheckTimes.map((hhmm) => (
+                    <span
+                      key={hhmm}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-zinc-950"
+                    >
+                      <Clock className="h-3 w-3" />
+                      <span>{hhmm}</span>
+                      {globalCheckTimes.length > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() => removeGlobalTime(hhmm)}
+                          className="ml-0.5 opacity-75 hover:opacity-100"
+                          aria-label={`Remove ${hhmm}`}
+                        >
+                          ×
+                        </button>
+                      ) : null}
+                    </span>
+                  ))}
+
+                  <div className="inline-flex items-center gap-1.5">
+                    <input
+                      type="time"
+                      value={customTimeInput}
+                      onChange={(e) => setCustomTimeInput(e.target.value)}
+                      className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => addGlobalTime(customTimeInput)}
+                      className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                    >
+                      {t("addTimeButton")}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {t("quickTimesLabel")}
+                  </span>
+                  {QUICK_CLOCK_TIMES.map((preset) => {
+                    const active = globalCheckTimes.includes(preset);
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          if (active && globalCheckTimes.length > 1) {
+                            removeGlobalTime(preset);
+                          } else if (!active) {
+                            addGlobalTime(preset);
+                          }
+                        }}
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                          active
+                            ? "border-emerald-600 bg-emerald-600 text-white"
+                            : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-                {t("globalScheduleDesc")}
-              </p>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  {t("timezoneLabel")}
+                </label>
+                <select
+                  value={globalTimezone}
+                  onChange={(e) => setGlobalTimezone(e.target.value)}
+                  className="mt-1.5 h-9 w-full rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
+                >
+                  {timezoneOptions.map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            {workflows.length > 0 ? (
-              <button
-                type="button"
-                disabled={checkingAll}
-                onClick={() => void handleCheckAllNow()}
-                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-zinc-50 px-3.5 text-xs font-semibold text-zinc-900 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700"
-              >
-                {checkingAll ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <ListOrdered className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {checkingAll ? t("checkingAllNow") : t("checkAllNow")}
-                </span>
-              </button>
+            {nextScheduledIso ? (
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {t("nextBatchRun", { when: formatWhen(nextScheduledIso) })}
+              </p>
             ) : null}
           </div>
+        ) : null}
 
-          <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-            {(
-              [
-                {
-                  id: "scheduled_times" as const,
-                  icon: Clock,
-                  title: t("checkModeScheduledTitle"),
-                  desc: t("checkModeScheduledDesc"),
-                },
-                {
-                  id: "continuous" as const,
-                  icon: RefreshCw,
-                  title: t("checkModeContinuousTitle"),
-                  desc: t("checkModeContinuousDesc"),
-                },
-              ] as const
-            ).map((opt) => {
-              const Icon = opt.icon;
-              const active = globalCheckMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setGlobalCheckMode(opt.id)}
-                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition ${
-                    active
-                      ? "border-zinc-950 bg-zinc-950/5 ring-1 ring-zinc-950 dark:border-white dark:bg-white/10 dark:ring-white"
-                      : "border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-950 dark:text-white">
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span>{opt.title}</span>
-                  </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                    {opt.desc}
-                  </p>
-                </button>
-              );
-            })}
+        <div className="mt-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+            <ListOrdered className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{t("sequentialHint")}</span>
+          </p>
+          <button
+            type="button"
+            disabled={savingGlobalSchedule}
+            onClick={() => void handleSaveGlobalSchedule()}
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+          >
+            {savingGlobalSchedule ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : null}
+            <span>
+              {savingGlobalSchedule
+                ? t("applyingScheduleAll")
+                : t("applyScheduleAll")}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Add Workflow + Live Channel Finder Card */}
+      <form
+        onSubmit={addWorkflow}
+        className="mb-8 space-y-5 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+      >
+        <div>
+          <label
+            htmlFor="workflow-channel-url"
+            className="block text-sm font-medium text-zinc-900 dark:text-zinc-100"
+          >
+            {t("channelLabel")}
+          </label>
+          <div className="mt-2 flex flex-col gap-2.5 sm:flex-row">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+              <input
+                id="workflow-channel-url"
+                type="text"
+                value={channelInput}
+                onChange={(event) => setChannelInput(event.target.value)}
+                placeholder={t("channelPlaceholder")}
+                autoComplete="off"
+                spellCheck={false}
+                className="h-11 w-full rounded-xl border border-zinc-300 bg-white pl-10 pr-3.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:focus:border-white"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={!isChannelQueryReady(channelInput) || previewLoading}
+              onClick={() => void fetchPreview(channelInput)}
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 px-4 text-sm font-medium text-zinc-900 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700"
+            >
+              {previewLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Youtube className="h-4 w-4 text-red-600" />
+              )}
+              <span>{t("previewButton")}</span>
+            </button>
           </div>
+          <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+            {t("channelHint")}
+          </p>
+        </div>
 
-          {globalCheckMode === "scheduled_times" ? (
-            <div className="mt-4 space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/80 p-3.5 dark:border-zinc-800 dark:bg-zinc-950/60">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                    {t("checkTimesLabel")}
-                  </label>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    {globalCheckTimes.map((hhmm) => (
-                      <span
-                        key={hhmm}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-zinc-950"
-                      >
-                        <Clock className="h-3 w-3" />
-                        <span>{hhmm}</span>
-                        {globalCheckTimes.length > 1 ? (
-                          <button
-                            type="button"
-                            onClick={() => removeGlobalTime(hhmm)}
-                            className="ml-0.5 opacity-75 hover:opacity-100"
-                            aria-label={`Remove ${hhmm}`}
-                          >
-                            ×
-                          </button>
-                        ) : null}
+        {/* Loading state for live preview */}
+        {previewLoading && !preview ? (
+          <div className="flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+            <Loader2 className="h-4 w-4 animate-spin text-zinc-500" />
+            <span>{t("previewLoading")}</span>
+          </div>
+        ) : null}
+
+        {previewError && !previewLoading ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+            {previewError}
+          </div>
+        ) : null}
+
+        {/* Alternate search candidate chips */}
+        {candidates.length > 1 ? (
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              {t("otherMatches")}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {candidates.map((cand) => {
+                const selected = preview?.channel_id === cand.channel_id;
+                return (
+                  <button
+                    key={cand.channel_id}
+                    type="button"
+                    onClick={() => selectCandidate(cand)}
+                    className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs transition ${
+                      selected
+                        ? "border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950"
+                        : "border-zinc-200 bg-zinc-50 text-zinc-800 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200"
+                    }`}
+                  >
+                    <ChannelAvatar
+                      url={cand.avatar_url}
+                      title={cand.channel_title}
+                      size="sm"
+                    />
+                    <span className="max-w-[160px] truncate font-medium">
+                      {cand.channel_title}
+                    </span>
+                    {cand.channel_handle ? (
+                      <span className="opacity-70">{cand.channel_handle}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Rich Live Channel Preview Card */}
+        {preview ? (
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/70">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-center gap-3.5">
+                <ChannelAvatar
+                  url={preview.avatar_url}
+                  title={preview.channel_title}
+                  size="lg"
+                />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="truncate text-base font-semibold text-zinc-950 dark:text-white">
+                      {preview.channel_title}
+                    </h3>
+                    {preview.channel_handle ? (
+                      <span className="rounded-md bg-zinc-200/80 px-2 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                        {preview.channel_handle}
                       </span>
-                    ))}
+                    ) : null}
+                    {preview.subscriber_text ? (
+                      <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                        · {preview.subscriber_text}
+                      </span>
+                    ) : null}
+                  </div>
+                  {preview.description ? (
+                    <p className="mt-1 line-clamp-2 text-xs text-zinc-600 dark:text-zinc-400">
+                      {preview.description}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <a
+                href={preview.channel_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+              >
+                <span>YouTube</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
 
-                    <div className="inline-flex items-center gap-1.5">
-                      <input
-                        type="time"
-                        value={customTimeInput}
-                        onChange={(e) => setCustomTimeInput(e.target.value)}
-                        className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
+            {/* Recent uploads preview grid */}
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                {t("recentUploads")}
+              </p>
+              {preview.recent_videos.length === 0 ? (
+                <p className="text-xs text-zinc-500">{t("noUploadsYet")}</p>
+              ) : (
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  {preview.recent_videos.slice(0, 3).map((vid) => {
+                    const compactViews = formatCompactViews(vid.views);
+                    return (
+                      <a
+                        key={vid.video_id}
+                        href={vid.watch_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="group overflow-hidden rounded-lg border border-zinc-200 bg-white transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
+                      >
+                        <div className="aspect-video w-full overflow-hidden bg-zinc-200 dark:bg-zinc-800">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={vid.thumbnail_url}
+                            alt={vid.title}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover transition group-hover:scale-[1.03]"
+                          />
+                        </div>
+                        <div className="p-2">
+                          <p className="line-clamp-2 text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                            {vid.title}
+                          </p>
+                          <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                            {formatDateOnly(vid.published_at)}
+                            {compactViews
+                              ? ` · ${t("viewsCount", { views: compactViews })}`
+                              : ""}
+                          </p>
+                        </div>
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {preview.recent_videos.length > 0 ? (
+              <label className="mt-3.5 flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-zinc-900">
+                <input
+                  type="checkbox"
+                  checked={clipLatestNow}
+                  onChange={(e) => setClipLatestNow(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-zinc-950 focus:ring-zinc-950"
+                />
+                <div>
+                  <span className="block text-xs font-semibold text-zinc-900 dark:text-white">
+                    {t("clipLatestNow")}
+                  </span>
+                  <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {t("clipLatestNowHint")}
+                  </span>
+                </div>
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Configurable Publishing, Scheduling, Style & Webhook Options */}
+        {renderOptionsEditor(draft, setDraft, showAdvancedNew, () =>
+          setShowAdvancedNew((prev) => !prev),
+        )}
+
+        <div className="flex justify-end pt-1">
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-6 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 sm:w-auto"
+          >
+            {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            <span>{adding ? t("adding") : t("add")}</span>
+          </button>
+        </div>
+      </form>
+
+      {notice ? (
+        <div className="mb-6 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span>{notice}</span>
+        </div>
+      ) : null}
+
+      {error ? (
+        <div
+          role="alert"
+          className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+        >
+          {error}
+        </div>
+      ) : null}
+
+      {/* Watched Channels List */}
+      <section aria-labelledby="workflows-list-heading">
+        <h2
+          id="workflows-list-heading"
+          className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400"
+        >
+          {t("listHeading")} ({workflows.length})
+        </h2>
+
+        {loading ? (
+          <div className="space-y-3">
+            {[0, 1].map((key) => (
+              <div
+                key={key}
+                className="h-24 animate-pulse rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+              />
+            ))}
+          </div>
+        ) : workflows.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-800">
+            <Youtube className="mx-auto h-8 w-8 text-zinc-400" />
+            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+              {t("empty")}
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-3.5">
+            {workflows.map((workflow) => {
+              const busy = busyId === workflow.id;
+              const checking = checkingId === workflow.id;
+              const isEditing = editingId === workflow.id;
+              const title = workflowTitle(workflow);
+              const recentVideos =
+                expandedVideosByWorkflow[workflow.id] ?? [];
+
+              return (
+                <li
+                  key={workflow.id}
+                  className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 sm:p-5"
+                >
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 items-start gap-3.5">
+                      <ChannelAvatar
+                        url={workflow.channel_avatar_url}
+                        title={title}
+                        size="md"
                       />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={`https://www.youtube.com/channel/${workflow.channel_id}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="truncate text-base font-semibold text-zinc-950 hover:underline dark:text-white"
+                          >
+                            {title}
+                          </a>
+                          {workflow.channel_handle ? (
+                            <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                              {workflow.channel_handle}
+                            </span>
+                          ) : null}
+                          {workflow.subscriber_text ? (
+                            <span className="text-xs text-zinc-400 dark:text-zinc-500">
+                              · {workflow.subscriber_text}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {/* Status & Schedule Badges */}
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              workflow.check_mode === "scheduled_times"
+                                ? "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                                : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                            }`}
+                          >
+                            <Clock className="h-3 w-3" />
+                            <span>
+                              {workflow.check_mode === "scheduled_times"
+                                ? t("badgeCheckScheduled", {
+                                    times: (
+                                      workflow.check_times?.length
+                                        ? workflow.check_times
+                                        : ["21:00"]
+                                    ).join(", "),
+                                  })
+                                : t("badgeCheckContinuous")}
+                            </span>
+                          </span>
+
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              workflow.publish_mode === "scheduled"
+                                ? "bg-blue-500/10 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+                                : workflow.publish_mode === "immediate"
+                                  ? "bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
+                                  : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                            }`}
+                          >
+                            {workflow.publish_mode === "scheduled"
+                              ? t("badgeScheduled", {
+                                  interval: formatScheduleMinutes(
+                                    workflow.schedule_interval_minutes,
+                                  ),
+                                })
+                              : workflow.publish_mode === "immediate"
+                                ? t("badgeImmediate")
+                                : t("badgeDraftOnly")}
+                          </span>
+
+                          <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                            {workflow.caption_template}
+                          </span>
+
+                          {workflow.webhook_url ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2.5 py-0.5 text-[11px] font-medium text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
+                              <Webhook className="h-3 w-3" />
+                              {t("badgeWebhook")}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                          {t("clipped", { count: workflow.videos_clipped })} ·{" "}
+                          {t("lastChecked", {
+                            when: formatWhen(workflow.last_checked_at),
+                          })}
+                        </p>
+
+                        {workflow.last_error ? (
+                          <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">
+                            {t("errorLabel")}: {workflow.last_error}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => addGlobalTime(customTimeInput)}
-                        className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                        disabled={checking || busy}
+                        onClick={() => void handleCheckNow(workflow)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
                       >
-                        {t("addTimeButton")}
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
+                        />
+                        <span>
+                          {checking ? t("checkingNow") : t("checkNow")}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openEditDrawer(workflow)}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                          isEditing
+                            ? "border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950"
+                            : "border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        <span>{t("settingsButton")}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={workflow.enabled}
+                        aria-label={`${t("enabledLabel")}: ${title}`}
+                        disabled={busy}
+                        onClick={() => void toggleWorkflow(workflow)}
+                        className={`h-8 rounded-full px-3 text-xs font-semibold transition disabled:opacity-50 ${
+                          workflow.enabled
+                            ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                            : "bg-zinc-200 text-zinc-700 hover:bg-zinc-300 dark:bg-zinc-800 dark:text-zinc-300"
+                        }`}
+                      >
+                        {workflow.enabled ? t("on") : t("off")}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void removeWorkflow(workflow)}
+                        title={t("delete")}
+                        aria-label={t("delete")}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:hover:bg-red-950/30 dark:hover:text-red-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {t("quickTimesLabel")}
-                    </span>
-                    {QUICK_CLOCK_TIMES.map((preset) => {
-                      const active = globalCheckTimes.includes(preset);
-                      return (
+                  {/* Inline Settings Editor Drawer */}
+                  {isEditing ? (
+                    <div className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                      {renderOptionsEditor(
+                        editDraft,
+                        setEditDraft,
+                        true,
+                        undefined,
+                      )}
+                      <div className="mt-4 flex justify-end gap-2">
                         <button
-                          key={preset}
                           type="button"
-                          onClick={() => {
-                            if (active && globalCheckTimes.length > 1) {
-                              removeGlobalTime(preset);
-                            } else if (!active) {
-                              addGlobalTime(preset);
-                            }
-                          }}
-                          className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
-                            active
-                              ? "border-emerald-600 bg-emerald-600 text-white"
-                              : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-                          }`}
+                          onClick={() => setEditingId(null)}
+                          className="h-9 rounded-lg border border-zinc-300 px-3.5 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
                         >
-                          {preset}
+                          ✕
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                    {t("timezoneLabel")}
-                  </label>
-                  <select
-                    value={globalTimezone}
-                    onChange={(e) => setGlobalTimezone(e.target.value)}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
-                  >
-                    {timezoneOptions.map((tz) => (
-                      <option key={tz} value={tz}>
-                        {tz}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {nextScheduledIso ? (
-                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                  {t("nextBatchRun", { when: formatWhen(nextScheduledIso) })}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          <div className="mt-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-              <ListOrdered className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>{t("sequentialHint")}</span>
-            </p>
-            <button
-              type="button"
-              disabled={savingGlobalSchedule}
-              onClick={() => void handleSaveGlobalSchedule()}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
-            >
-              {savingGlobalSchedule ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : null}
-              <span>
-                {savingGlobalSchedule
-                  ? t("applyingScheduleAll")
-                  : t("applyScheduleAll")}
-              </span>
-            </button>
-          </div>
-        </section>
-
-        {/* Add Workflow + Live Channel Finder Card */}
-        <form
-          onSubmit={addWorkflow}
-          className="mb-8 space-y-5 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-        >
-          <div>
-            <label
-              htmlFor="workflow-channel-url"
-              className="block text-sm font-medium text-zinc-900 dark:text-zinc-100"
-            >
-              {t("channelLabel")}
-            </label>
-            <div className="mt-2 flex flex-col gap-2.5 sm:flex-row">
-              <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                <input
-                  id="workflow-channel-url"
-                  type="text"
-                  value={channelInput}
-                  onChange={(event) => setChannelInput(event.target.value)}
-                  placeholder={t("channelPlaceholder")}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="h-11 w-full rounded-xl border border-zinc-300 bg-white pl-10 pr-3.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:focus:border-white"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={!isChannelQueryReady(channelInput) || previewLoading}
-                onClick={() => void fetchPreview(channelInput)}
-                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 px-4 text-sm font-medium text-zinc-900 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700"
-              >
-                {previewLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Youtube className="h-4 w-4 text-red-600" />
-                )}
-                <span>{t("previewButton")}</span>
-              </button>
-            </div>
-            <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-              {t("channelHint")}
-            </p>
-          </div>
-
-          {/* Loading state for live preview */}
-          {previewLoading && !preview ? (
-            <div className="flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
-              <Loader2 className="h-4 w-4 animate-spin text-zinc-500" />
-              <span>{t("previewLoading")}</span>
-            </div>
-          ) : null}
-
-          {previewError && !previewLoading ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-              {previewError}
-            </div>
-          ) : null}
-
-          {/* Alternate search candidate chips */}
-          {candidates.length > 1 ? (
-            <div>
-              <p className="mb-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                {t("otherMatches")}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {candidates.map((cand) => {
-                  const selected = preview?.channel_id === cand.channel_id;
-                  return (
-                    <button
-                      key={cand.channel_id}
-                      type="button"
-                      onClick={() => selectCandidate(cand)}
-                      className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs transition ${
-                        selected
-                          ? "border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950"
-                          : "border-zinc-200 bg-zinc-50 text-zinc-800 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200"
-                      }`}
-                    >
-                      <ChannelAvatar
-                        url={cand.avatar_url}
-                        title={cand.channel_title}
-                        size="sm"
-                      />
-                      <span className="max-w-[160px] truncate font-medium">
-                        {cand.channel_title}
-                      </span>
-                      {cand.channel_handle ? (
-                        <span className="opacity-70">{cand.channel_handle}</span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          {/* Rich Live Channel Preview Card */}
-          {preview ? (
-            <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/70">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-center gap-3.5">
-                  <ChannelAvatar
-                    url={preview.avatar_url}
-                    title={preview.channel_title}
-                    size="lg"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="truncate text-base font-semibold text-zinc-950 dark:text-white">
-                        {preview.channel_title}
-                      </h3>
-                      {preview.channel_handle ? (
-                        <span className="rounded-md bg-zinc-200/80 px-2 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                          {preview.channel_handle}
-                        </span>
-                      ) : null}
-                      {preview.subscriber_text ? (
-                        <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                          · {preview.subscriber_text}
-                        </span>
-                      ) : null}
-                    </div>
-                    {preview.description ? (
-                      <p className="mt-1 line-clamp-2 text-xs text-zinc-600 dark:text-zinc-400">
-                        {preview.description}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-                <a
-                  href={preview.channel_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-                >
-                  <span>YouTube</span>
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
-
-              {/* Recent uploads preview grid */}
-              <div className="mt-4">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                  {t("recentUploads")}
-                </p>
-                {preview.recent_videos.length === 0 ? (
-                  <p className="text-xs text-zinc-500">{t("noUploadsYet")}</p>
-                ) : (
-                  <div className="grid gap-2.5 sm:grid-cols-3">
-                    {preview.recent_videos.slice(0, 3).map((vid) => {
-                      const compactViews = formatCompactViews(vid.views);
-                      return (
-                        <a
-                          key={vid.video_id}
-                          href={vid.watch_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="group overflow-hidden rounded-lg border border-zinc-200 bg-white transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
-                        >
-                          <div className="aspect-video w-full overflow-hidden bg-zinc-200 dark:bg-zinc-800">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={vid.thumbnail_url}
-                              alt={vid.title}
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-cover transition group-hover:scale-[1.03]"
-                            />
-                          </div>
-                          <div className="p-2">
-                            <p className="line-clamp-2 text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                              {vid.title}
-                            </p>
-                            <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                              {formatDateOnly(vid.published_at)}
-                              {compactViews
-                                ? ` · ${t("viewsCount", { views: compactViews })}`
-                                : ""}
-                            </p>
-                          </div>
-                        </a>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {preview.recent_videos.length > 0 ? (
-                <label className="mt-3.5 flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-zinc-900">
-                  <input
-                    type="checkbox"
-                    checked={clipLatestNow}
-                    onChange={(e) => setClipLatestNow(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-zinc-950 focus:ring-zinc-950"
-                  />
-                  <div>
-                    <span className="block text-xs font-semibold text-zinc-900 dark:text-white">
-                      {t("clipLatestNow")}
-                    </span>
-                    <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {t("clipLatestNowHint")}
-                    </span>
-                  </div>
-                </label>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* Configurable Publishing, Scheduling, Style & Webhook Options */}
-          {renderOptionsEditor(draft, setDraft, showAdvancedNew, () =>
-            setShowAdvancedNew((prev) => !prev),
-          )}
-
-          <div className="flex justify-end pt-1">
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-6 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 sm:w-auto"
-            >
-              {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              <span>{adding ? t("adding") : t("add")}</span>
-            </button>
-          </div>
-        </form>
-
-        {notice ? (
-          <div className="mb-6 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            <span>{notice}</span>
-          </div>
-        ) : null}
-
-        {error ? (
-          <div
-            role="alert"
-            className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
-          >
-            {error}
-          </div>
-        ) : null}
-
-        {/* Watched Channels List */}
-        <section aria-labelledby="workflows-list-heading">
-          <h2
-            id="workflows-list-heading"
-            className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400"
-          >
-            {t("listHeading")} ({workflows.length})
-          </h2>
-
-          {loading ? (
-            <div className="space-y-3">
-              {[0, 1].map((key) => (
-                <div
-                  key={key}
-                  className="h-24 animate-pulse rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
-                />
-              ))}
-            </div>
-          ) : workflows.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-800">
-              <Youtube className="mx-auto h-8 w-8 text-zinc-400" />
-              <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-                {t("empty")}
-              </p>
-            </div>
-          ) : (
-            <ul className="space-y-3.5">
-              {workflows.map((workflow) => {
-                const busy = busyId === workflow.id;
-                const checking = checkingId === workflow.id;
-                const isEditing = editingId === workflow.id;
-                const title = workflowTitle(workflow);
-                const recentVideos =
-                  expandedVideosByWorkflow[workflow.id] ?? [];
-
-                return (
-                  <li
-                    key={workflow.id}
-                    className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 sm:p-5"
-                  >
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="flex min-w-0 items-start gap-3.5">
-                        <ChannelAvatar
-                          url={workflow.channel_avatar_url}
-                          title={title}
-                          size="md"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <a
-                              href={`https://www.youtube.com/channel/${workflow.channel_id}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="truncate text-base font-semibold text-zinc-950 hover:underline dark:text-white"
-                            >
-                              {title}
-                            </a>
-                            {workflow.channel_handle ? (
-                              <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                                {workflow.channel_handle}
-                              </span>
-                            ) : null}
-                            {workflow.subscriber_text ? (
-                              <span className="text-xs text-zinc-400 dark:text-zinc-500">
-                                · {workflow.subscriber_text}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          {/* Status & Schedule Badges */}
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                workflow.check_mode === "scheduled_times"
-                                  ? "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
-                                  : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                              }`}
-                            >
-                              <Clock className="h-3 w-3" />
-                              <span>
-                                {workflow.check_mode === "scheduled_times"
-                                  ? t("badgeCheckScheduled", {
-                                      times: (
-                                        workflow.check_times?.length
-                                          ? workflow.check_times
-                                          : ["21:00"]
-                                      ).join(", "),
-                                    })
-                                  : t("badgeCheckContinuous")}
-                              </span>
-                            </span>
-
-                            <span
-                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                workflow.publish_mode === "scheduled"
-                                  ? "bg-blue-500/10 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
-                                  : workflow.publish_mode === "immediate"
-                                    ? "bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
-                                    : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                              }`}
-                            >
-                              {workflow.publish_mode === "scheduled"
-                                ? t("badgeScheduled", {
-                                    interval: formatScheduleMinutes(
-                                      workflow.schedule_interval_minutes,
-                                    ),
-                                  })
-                                : workflow.publish_mode === "immediate"
-                                  ? t("badgeImmediate")
-                                  : t("badgeDraftOnly")}
-                            </span>
-
-                            <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                              {workflow.caption_template}
-                            </span>
-
-                            {workflow.webhook_url ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2.5 py-0.5 text-[11px] font-medium text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
-                                <Webhook className="h-3 w-3" />
-                                {t("badgeWebhook")}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-                            {t("clipped", { count: workflow.videos_clipped })} ·{" "}
-                            {t("lastChecked", {
-                              when: formatWhen(workflow.last_checked_at),
-                            })}
-                          </p>
-
-                          {workflow.last_error ? (
-                            <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">
-                              {t("errorLabel")}: {workflow.last_error}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      {/* Action Buttons */}
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          disabled={checking || busy}
-                          onClick={() => void handleCheckNow(workflow)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                          disabled={savingEditId === workflow.id}
+                          onClick={() =>
+                            void saveWorkflowSettings(workflow.id)
+                          }
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950"
                         >
-                          <RefreshCw
-                            className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
-                          />
+                          {savingEditId === workflow.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : null}
                           <span>
-                            {checking ? t("checkingNow") : t("checkNow")}
+                            {savingEditId === workflow.id
+                              ? t("savingSettings")
+                              : t("saveSettings")}
                           </span>
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={() => openEditDrawer(workflow)}
-                          className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
-                            isEditing
-                              ? "border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950"
-                              : "border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-                          }`}
-                        >
-                          <SlidersHorizontal className="h-3.5 w-3.5" />
-                          <span>{t("settingsButton")}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={workflow.enabled}
-                          aria-label={`${t("enabledLabel")}: ${title}`}
-                          disabled={busy}
-                          onClick={() => void toggleWorkflow(workflow)}
-                          className={`h-8 rounded-full px-3 text-xs font-semibold transition disabled:opacity-50 ${
-                            workflow.enabled
-                              ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                              : "bg-zinc-200 text-zinc-700 hover:bg-zinc-300 dark:bg-zinc-800 dark:text-zinc-300"
-                          }`}
-                        >
-                          {workflow.enabled ? t("on") : t("off")}
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void removeWorkflow(workflow)}
-                          title={t("delete")}
-                          aria-label={t("delete")}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:hover:bg-red-950/30 dark:hover:text-red-400"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
                       </div>
                     </div>
+                  ) : null}
 
-                    {/* Inline Settings Editor Drawer */}
-                    {isEditing ? (
-                      <div className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
-                        {renderOptionsEditor(
-                          editDraft,
-                          setEditDraft,
-                          true,
-                          undefined,
-                        )}
-                        <div className="mt-4 flex justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setEditingId(null)}
-                            className="h-9 rounded-lg border border-zinc-300 px-3.5 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
-                          >
-                            ✕
-                          </button>
-                          <button
-                            type="button"
-                            disabled={savingEditId === workflow.id}
-                            onClick={() =>
-                              void saveWorkflowSettings(workflow.id)
-                            }
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950"
-                          >
-                            {savingEditId === workflow.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : null}
-                            <span>
-                              {savingEditId === workflow.id
-                                ? t("savingSettings")
-                                : t("saveSettings")}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {/* Expanded Recent Uploads with 1-Click Manual Clip */}
-                    {recentVideos.length > 0 ? (
-                      <div className="mt-4 border-t border-zinc-200 pt-3.5 dark:border-zinc-800">
-                        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                          {t("recentUploads")}
-                        </p>
-                        <div className="grid gap-2.5 sm:grid-cols-3">
-                          {recentVideos.slice(0, 3).map((vid) => {
-                            const clipKey = `${workflow.id}:${vid.video_id}`;
-                            const isClipping = clippingVideoKey === clipKey;
-                            return (
-                              <div
-                                key={vid.video_id}
-                                className="flex flex-col justify-between overflow-hidden rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950"
-                              >
-                                <div>
-                                  <div className="aspect-video w-full overflow-hidden bg-zinc-200 dark:bg-zinc-800">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                      src={vid.thumbnail_url}
-                                      alt={vid.title}
-                                      referrerPolicy="no-referrer"
-                                      className="h-full w-full object-cover"
-                                    />
-                                  </div>
-                                  <div className="p-2">
-                                    <a
-                                      href={vid.watch_url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="line-clamp-2 text-xs font-medium text-zinc-900 hover:underline dark:text-zinc-100"
-                                    >
-                                      {vid.title}
-                                    </a>
-                                    <p className="mt-0.5 text-[11px] text-zinc-500">
-                                      {formatDateOnly(vid.published_at)}
-                                    </p>
-                                  </div>
+                  {/* Expanded Recent Uploads with 1-Click Manual Clip */}
+                  {recentVideos.length > 0 ? (
+                    <div className="mt-4 border-t border-zinc-200 pt-3.5 dark:border-zinc-800">
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                        {t("recentUploads")}
+                      </p>
+                      <div className="grid gap-2.5 sm:grid-cols-3">
+                        {recentVideos.slice(0, 3).map((vid) => {
+                          const clipKey = `${workflow.id}:${vid.video_id}`;
+                          const isClipping = clippingVideoKey === clipKey;
+                          return (
+                            <div
+                              key={vid.video_id}
+                              className="flex flex-col justify-between overflow-hidden rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950"
+                            >
+                              <div>
+                                <div className="aspect-video w-full overflow-hidden bg-zinc-200 dark:bg-zinc-800">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={vid.thumbnail_url}
+                                    alt={vid.title}
+                                    referrerPolicy="no-referrer"
+                                    className="h-full w-full object-cover"
+                                  />
                                 </div>
-                                <div className="px-2 pb-2">
-                                  <button
-                                    type="button"
-                                    disabled={isClipping}
-                                    onClick={() =>
-                                      void handleClipSpecificVideo(
-                                        workflow.id,
-                                        vid.video_id,
-                                      )
-                                    }
-                                    className="inline-flex h-7 w-full items-center justify-center gap-1 rounded-md bg-zinc-950 px-2.5 text-[11px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                                <div className="p-2">
+                                  <a
+                                    href={vid.watch_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="line-clamp-2 text-xs font-medium text-zinc-900 hover:underline dark:text-zinc-100"
                                   >
-                                    {isClipping ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <Play className="h-3 w-3" />
-                                    )}
-                                    <span>
-                                      {isClipping
-                                        ? t("clippingVideo")
-                                        : t("clipThisVideo")}
-                                    </span>
-                                  </button>
+                                    {vid.title}
+                                  </a>
+                                  <p className="mt-0.5 text-[11px] text-zinc-500">
+                                    {formatDateOnly(vid.published_at)}
+                                  </p>
                                 </div>
                               </div>
-                            );
-                          })}
-                        </div>
+                              <div className="px-2 pb-2">
+                                <button
+                                  type="button"
+                                  disabled={isClipping}
+                                  onClick={() =>
+                                    void handleClipSpecificVideo(
+                                      workflow.id,
+                                      vid.video_id,
+                                    )
+                                  }
+                                  className="inline-flex h-7 w-full items-center justify-center gap-1 rounded-md bg-zinc-950 px-2.5 text-[11px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                                >
+                                  {isClipping ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Play className="h-3 w-3" />
+                                  )}
+                                  <span>
+                                    {isClipping
+                                      ? t("clippingVideo")
+                                      : t("clipThisVideo")}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-        </div>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
       </div>
-    </AppShell>
+    </div>
   );
 }

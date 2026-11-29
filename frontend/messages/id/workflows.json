@@ -139,5 +139,12 @@
   "loopItemRunning": "Merender…",
   "loopItemCompleted": "Selesai ({clips} klip)",
   "loopItemFailed": "Gagal",
-  "loopItemSkipped": "Dilewati"
+  "loopItemSkipped": "Dilewati",
+  "publishScheduleLabel": "Jadwal posting",
+  "publishScheduleInterval": "Interval tetap",
+  "publishScheduleTimes": "Jam tetap",
+  "publishTimesLabel": "Jam (24 jam)",
+  "publishTimesAddLabel": "Tambah jam",
+  "publishTimesHint": "Klip pertama pukul {times} — klip berikutnya pada jam berikutnya, lalu mulai lagi dari awal keesokan harinya. Waktu mengikuti {timezone}.",
+  "badgeScheduledTimes": "Terjadwal · {times}"
 }

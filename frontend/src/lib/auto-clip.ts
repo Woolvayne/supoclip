@@ -41,6 +41,7 @@ export interface AutoClipWorkflow {
   publish_mode: WorkflowPublishMode;
   schedule_interval_minutes: number;
   initial_delay_minutes: number;
+  publish_times?: string[];
   max_clips_to_publish: number;
   target_account_ids: string[];
   clip_length: WorkflowClipLength;
@@ -63,6 +64,7 @@ export interface WorkflowCreatePayload {
   publish_mode: WorkflowPublishMode;
   schedule_interval_minutes: number;
   initial_delay_minutes: number;
+  publish_times: string[];
   max_clips_to_publish: number;
   target_account_ids: string[];
   clip_length: WorkflowClipLength;

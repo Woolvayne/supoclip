@@ -51,6 +51,8 @@ const SCHEDULE_INTERVAL_OPTIONS = [30, 60, 120, 240, 360, 720, 1440] as const;
 const INITIAL_DELAY_OPTIONS = [0, 15, 30, 60, 120] as const;
 const MAX_CLIPS_OPTIONS = [1, 2, 3, 5, 8, 0] as const;
 const QUICK_CLOCK_TIMES = ["08:00", "12:00", "18:00", "21:00", "23:00"] as const;
+// One-click posting times: the evening slots most channels actually post in.
+const PUBLISH_TIME_PRESETS = ["17:00", "18:00", "19:00", "20:00", "21:00", "22:00"] as const;
 const COMMON_TIMEZONES = [
   "Europe/Berlin",
   "Europe/Vienna",
@@ -90,6 +92,7 @@ interface WorkflowDraftOptions {
   publish_mode: WorkflowPublishMode;
   schedule_interval_minutes: number;
   initial_delay_minutes: number;
+  publish_times: string[];
   max_clips_to_publish: number;
   target_account_ids: string[];
   clip_length: WorkflowClipLength;
@@ -106,6 +109,7 @@ const DEFAULT_DRAFT_OPTIONS: WorkflowDraftOptions = {
   publish_mode: "off",
   schedule_interval_minutes: 120,
   initial_delay_minutes: 0,
+  publish_times: [],
   max_clips_to_publish: 3,
   target_account_ids: [],
   clip_length: "auto",
@@ -459,6 +463,7 @@ export default function WorkflowsPage() {
           publish_mode: draft.publish_mode,
           schedule_interval_minutes: draft.schedule_interval_minutes,
           initial_delay_minutes: draft.initial_delay_minutes,
+          publish_times: draft.publish_times,
           max_clips_to_publish: draft.max_clips_to_publish,
           target_account_ids: draft.target_account_ids,
           clip_length: draft.clip_length,
@@ -617,6 +622,7 @@ export default function WorkflowsPage() {
       publish_mode: workflow.publish_mode || "off",
       schedule_interval_minutes: workflow.schedule_interval_minutes || 120,
       initial_delay_minutes: workflow.initial_delay_minutes || 0,
+      publish_times: workflow.publish_times ?? [],
       max_clips_to_publish:
         workflow.max_clips_to_publish !== undefined
           ? workflow.max_clips_to_publish
@@ -648,6 +654,7 @@ export default function WorkflowsPage() {
           publish_mode: editDraft.publish_mode,
           schedule_interval_minutes: editDraft.schedule_interval_minutes,
           initial_delay_minutes: editDraft.initial_delay_minutes,
+          publish_times: editDraft.publish_times,
           max_clips_to_publish: editDraft.max_clips_to_publish,
           target_account_ids: editDraft.target_account_ids,
           clip_length: editDraft.clip_length,
@@ -799,6 +806,149 @@ export default function WorkflowsPage() {
             <div className="grid gap-3 sm:grid-cols-3">
               {value.publish_mode === "scheduled" ? (
                 <>
+                  <div className="sm:col-span-3">
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      {t("publishScheduleLabel")}
+                    </label>
+                    <div className="mt-1.5 inline-flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+                      <button
+                        type="button"
+                        onClick={() => onChange({ ...value, publish_times: [] })}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          value.publish_times.length === 0
+                            ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                            : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+                        }`}
+                      >
+                        <Clock className="h-3.5 w-3.5" />
+                        {t("publishScheduleInterval")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            ...value,
+                            publish_times:
+                              value.publish_times.length > 0
+                                ? value.publish_times
+                                : ["19:00", "20:00"],
+                          })
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          value.publish_times.length > 0
+                            ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                            : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+                        }`}
+                      >
+                        <CalendarClock className="h-3.5 w-3.5" />
+                        {t("publishScheduleTimes")}
+                      </button>
+                    </div>
+                  </div>
+
+                  {value.publish_times.length > 0 ? (
+                    <div className="sm:col-span-3">
+                      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        {t("publishTimesLabel")}
+                      </label>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        {value.publish_times.map((hhmm) => (
+                          <span
+                            key={hhmm}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-zinc-950"
+                          >
+                            <Clock className="h-3 w-3" />
+                            <span>{hhmm}</span>
+                            {value.publish_times.length > 1 ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onChange({
+                                    ...value,
+                                    publish_times: value.publish_times.filter(
+                                      (item) => item !== hhmm,
+                                    ),
+                                  })
+                                }
+                                className="ml-0.5 opacity-75 hover:opacity-100"
+                                aria-label={`Remove ${hhmm}`}
+                              >
+                                ×
+                              </button>
+                            ) : null}
+                          </span>
+                        ))}
+
+                        <input
+                          type="time"
+                          defaultValue=""
+                          onChange={(event) => {
+                            const normalized = normalizeClockTimeInput(
+                              event.target.value,
+                            );
+                            if (!normalized) return;
+                            if (!value.publish_times.includes(normalized)) {
+                              onChange({
+                                ...value,
+                                publish_times: [
+                                  ...value.publish_times,
+                                  normalized,
+                                ].sort(),
+                              });
+                            }
+                            event.target.value = "";
+                          }}
+                          className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
+                          aria-label={t("publishTimesAddLabel")}
+                        />
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {t("quickTimesLabel")}
+                        </span>
+                        {PUBLISH_TIME_PRESETS.map((preset) => {
+                          const active = value.publish_times.includes(preset);
+                          return (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() =>
+                                onChange({
+                                  ...value,
+                                  publish_times: active
+                                    ? value.publish_times.length > 1
+                                      ? value.publish_times.filter(
+                                          (item) => item !== preset,
+                                        )
+                                      : value.publish_times
+                                    : [...value.publish_times, preset].sort(),
+                                })
+                              }
+                              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                                active
+                                  ? "border-emerald-600 bg-emerald-600 text-white"
+                                  : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <p className="mt-2 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                        {t("publishTimesHint", {
+                          times: value.publish_times.join(", "),
+                          timezone:
+                            value.check_timezone || globalTimezone,
+                        })}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {value.publish_times.length === 0 ? (
+                    <>
                   <div>
                     <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                       {t("intervalLabel")}
@@ -843,6 +993,8 @@ export default function WorkflowsPage() {
                       ))}
                     </select>
                   </div>
+                    </>
+                  ) : null}
                 </>
               ) : null}
 
@@ -1704,11 +1856,16 @@ export default function WorkflowsPage() {
                             }`}
                           >
                             {workflow.publish_mode === "scheduled"
-                              ? t("badgeScheduled", {
-                                  interval: formatScheduleMinutes(
-                                    workflow.schedule_interval_minutes,
-                                  ),
-                                })
+                              ? workflow.publish_times &&
+                                workflow.publish_times.length > 0
+                                ? t("badgeScheduledTimes", {
+                                    times: workflow.publish_times.join(" · "),
+                                  })
+                                : t("badgeScheduled", {
+                                    interval: formatScheduleMinutes(
+                                      workflow.schedule_interval_minutes,
+                                    ),
+                                  })
                               : workflow.publish_mode === "immediate"
                                 ? t("badgeImmediate")
                                 : t("badgeDraftOnly")}

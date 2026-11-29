@@ -536,6 +536,12 @@ class AutoClipWorkflow(Base):
     max_clips_to_publish: Mapped[int] = mapped_column(
         Integer, nullable=False, default=3, server_default=sql_text("3")
     )
+    # Fixed wall-clock posting times (["19:00", "20:00"]). When set they replace
+    # the interval above: clip 1 goes out at 19:00, clip 2 at 20:00, clip 3 the
+    # next day at 19:00, in check_timezone's timezone.
+    publish_times: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
+    )
     target_account_ids: Mapped[list] = mapped_column(
         JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
     )

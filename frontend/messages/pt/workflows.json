@@ -139,5 +139,12 @@
   "loopItemRunning": "Renderizando…",
   "loopItemCompleted": "Pronto ({clips} clipes)",
   "loopItemFailed": "Erro",
-  "loopItemSkipped": "Ignorado"
+  "loopItemSkipped": "Ignorado",
+  "publishScheduleLabel": "Agenda das publicações",
+  "publishScheduleInterval": "Intervalo fixo",
+  "publishScheduleTimes": "Horários fixos",
+  "publishTimesLabel": "Horários (24 h)",
+  "publishTimesAddLabel": "Adicionar um horário",
+  "publishTimesHint": "Primeiro clip às {times} — o seguinte no horário seguinte e depois recomeça no dia seguinte. Os horários são em {timezone}.",
+  "badgeScheduledTimes": "Agendado · {times}"
 }

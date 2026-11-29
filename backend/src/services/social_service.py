@@ -643,18 +643,34 @@ class SocialService:
         mode: str = "staggered",
         interval_minutes: int = 60,
         initial_delay_minutes: int = 0,
+        publish_times: Optional[List[str]] = None,
+        timezone_name: Optional[str] = None,
         team_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Auto-generate caption, hashtags, and title per clip and publish/schedule across active accounts."""
+        """Auto-generate caption, hashtags, and title per clip and publish/schedule across active accounts.
+
+        ``publish_times`` (``["19:00", "20:00"]``) schedules the clips at those
+        wall-clock times in ``timezone_name`` instead of a fixed interval. The
+        times roll into the next day when more clips than times are planned.
+        """
         import asyncio
+        from .publish_schedule import (
+            DEFAULT_PUBLISH_TIMEZONE,
+            next_publish_slots,
+            normalize_publish_times,
+        )
         from .social_caption_service import (
             fallback_social_post_metadata,
             generate_social_post_metadata,
         )
 
         normalized_mode = (mode or "staggered").strip().lower()
-        if normalized_mode not in {"staggered", "now"}:
+        if normalized_mode not in {"staggered", "now", "scheduled_times"}:
             raise SocialValidationError("Unsupported auto-publish mode.")
+        fixed_times = normalize_publish_times(publish_times)
+        if fixed_times:
+            # Fixed clock times always mean a real schedule, never "post now".
+            normalized_mode = "scheduled_times"
         interval_minutes = max(15, min(1440, int(interval_minutes or 60)))
         initial_delay_minutes = max(0, min(1440, int(initial_delay_minutes or 0)))
 
@@ -798,11 +814,32 @@ class SocialService:
 
         drafts = await asyncio.gather(*(_draft_for_clip(clip) for clip, _ in clip_plan))
 
+        # Fixed clock times are resolved once, in order, before any post is made:
+        # clip 1 at 19:00, clip 2 at 20:00, clip 3 the next day at 19:00, …
+        fixed_slots: List[datetime] = (
+            next_publish_slots(
+                fixed_times,
+                len(clip_plan),
+                timezone_name=timezone_name or DEFAULT_PUBLISH_TIMEZONE,
+                now=now + timedelta(seconds=60),
+            )
+            if normalized_mode == "scheduled_times"
+            else []
+        )
+        if normalized_mode == "scheduled_times" and not fixed_slots:
+            raise SocialValidationError(
+                "No valid publish times given. Use 24h times such as 19:00, 20:00."
+            )
+        if fixed_slots and not await self.can_schedule(user_id, team_id=team_id):
+            raise SocialPlanRequired("Scheduled publishing requires an upgraded plan.")
+
         created_posts: List[Dict[str, Any]] = []
         scheduled_times: List[str] = []
         for slot_idx, ((clip, pending_accounts), meta) in enumerate(zip(clip_plan, drafts)):
             scheduled_iso: Optional[str] = None
-            if normalized_mode == "staggered":
+            if normalized_mode == "scheduled_times":
+                scheduled_iso = fixed_slots[slot_idx].isoformat()
+            elif normalized_mode == "staggered":
                 if latest_future is not None:
                     slot_dt = latest_future + timedelta(minutes=interval_minutes * (slot_idx + 1))
                     scheduled_iso = slot_dt.isoformat()

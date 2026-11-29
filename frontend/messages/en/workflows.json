@@ -139,5 +139,12 @@
   "loopItemRunning": "Rendering now…",
   "loopItemCompleted": "Done ({clips} clips)",
   "loopItemFailed": "Failed",
-  "loopItemSkipped": "Skipped"
+  "loopItemSkipped": "Skipped",
+  "publishScheduleLabel": "Post schedule",
+  "publishScheduleInterval": "Fixed interval",
+  "publishScheduleTimes": "Fixed clock times",
+  "publishTimesLabel": "Times (24h)",
+  "publishTimesAddLabel": "Add a time",
+  "publishTimesHint": "First clip at {times} – the next one at the following time, then the next day from the start again. Times are in {timezone}.",
+  "badgeScheduledTimes": "Scheduled · {times}"
 }

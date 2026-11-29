@@ -299,6 +299,18 @@ async def auto_publish(request: Request, db: AsyncSession = Depends(get_db)):
         interval_minutes = int(body.get("interval_minutes") or 60)
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="interval_minutes must be an integer")
+    from ...services.publish_schedule import normalize_publish_times
+
+    raw_times = body.get("publish_times")
+    publish_times = normalize_publish_times(raw_times)
+    if raw_times and not publish_times:
+        raise HTTPException(
+            status_code=422,
+            detail="publish_times must contain 24h times such as 19:00, 20:00",
+        )
+    timezone_name = body.get("timezone")
+    if timezone_name is not None and not isinstance(timezone_name, str):
+        raise HTTPException(status_code=422, detail="timezone must be a string")
     try:
         return await _service(request, db).auto_publish_clips(
             ctx.user_id,
@@ -307,6 +319,8 @@ async def auto_publish(request: Request, db: AsyncSession = Depends(get_db)):
             social_account_ids=social_account_ids,
             mode=mode,
             interval_minutes=interval_minutes,
+            publish_times=publish_times,
+            timezone_name=timezone_name,
             team_id=ctx.team_id,
         )
     except SocialError as exc:

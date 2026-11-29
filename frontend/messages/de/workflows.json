@@ -139,5 +139,12 @@
   "loopItemRunning": "Rendert jetzt…",
   "loopItemCompleted": "Fertig ({clips} Clips)",
   "loopItemFailed": "Fehler",
-  "loopItemSkipped": "Übersprungen"
+  "loopItemSkipped": "Übersprungen",
+  "publishScheduleLabel": "Post-Zeitplan",
+  "publishScheduleInterval": "Gleicher Abstand",
+  "publishScheduleTimes": "Feste Uhrzeiten",
+  "publishTimesLabel": "Uhrzeiten (24h)",
+  "publishTimesAddLabel": "Uhrzeit hinzufügen",
+  "publishTimesHint": "Erster Clip um {times} – der nächste jeweils zur folgenden Uhrzeit, danach am nächsten Tag wieder von vorn. Zeiten gelten in {timezone}.",
+  "badgeScheduledTimes": "Geplant · {times}"
 }

@@ -25,6 +25,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 
 import { AppShell } from "@/components/app/app-shell";
+import { WorkLoopPanel } from "@/components/work-loop-panel";
 import { parseApiError } from "@/lib/api-error";
 import { useSession } from "@/lib/auth-client";
 import {
@@ -198,6 +199,24 @@ export default function WorkflowsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<WorkflowDraftOptions>(DEFAULT_DRAFT_OPTIONS);
   const [savingEditId, setSavingEditId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"channels" | "loop">("channels");
+  const [initialLoopUrls, setInitialLoopUrls] = useState<string>("");
+  const [activeLoopsCount, setActiveLoopsCount] = useState<number>(0);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlsParam = params.get("urls") || "";
+      if (urlsParam) {
+        setInitialLoopUrls(urlsParam);
+        setActiveTab("loop");
+      } else if (params.get("tab") === "loop") {
+        setActiveTab("loop");
+      }
+    } catch {
+      // Ignore SSR/URL parse edge cases
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -1098,8 +1117,54 @@ export default function WorkflowsPage() {
           <p className="mt-1 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
             {t("subtitle")}
           </p>
+
+          <div className="mt-4 inline-flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+            <button
+              type="button"
+              onClick={() => setActiveTab("loop")}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                activeTab === "loop"
+                  ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                  : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+              }`}
+            >
+              <ListOrdered className="h-3.5 w-3.5" />
+              <span>{t("tabWorkLoop")}</span>
+              {activeLoopsCount > 0 ? (
+                <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {activeLoopsCount}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("channels")}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                activeTab === "channels"
+                  ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                  : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+              }`}
+            >
+              <Youtube className="h-3.5 w-3.5" />
+              <span>{t("tabChannels")}</span>
+              {workflows.length > 0 ? (
+                <span className="rounded-full bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200">
+                  {workflows.length}
+                </span>
+              ) : null}
+            </button>
+          </div>
         </header>
 
+        <div className={activeTab === "loop" ? "block" : "hidden"}>
+          <WorkLoopPanel
+            connections={connections}
+            initialUrls={initialLoopUrls}
+            onActiveCountChange={setActiveLoopsCount}
+          />
+        </div>
+
+        <div className={activeTab === "channels" ? "block" : "hidden"}>
         {/* Global Daily Clock-Time Check Schedule & Sequential Queue Card */}
         <section className="mb-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -1851,6 +1916,7 @@ export default function WorkflowsPage() {
             </ul>
           )}
         </section>
+        </div>
       </div>
     </AppShell>
   );

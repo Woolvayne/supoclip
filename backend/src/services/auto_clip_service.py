@@ -1294,6 +1294,7 @@ async def run_post_task_workflow_actions(
     # 2) Zero-Setup HTTPS Webhook (Discord / n8n / Make / Telegram — no OAuth needed)
     if isinstance(webhook_url, str) and webhook_url.strip():
         try:
+            from ..social.public_media import build_public_clip_url
             from .social_caption_service import fallback_social_post_metadata
 
             cfg = get_config()
@@ -1315,6 +1316,7 @@ async def run_post_task_workflow_actions(
                         "hashtags": draft.get("hashtags") or [],
                         "duration": clip.get("duration"),
                         "viral_score": clip.get("viral_score"),
+                        "public_video_url": build_public_clip_url(clip["id"], cfg),
                         "task_url": task_url,
                     }
                 )

@@ -218,6 +218,7 @@ export default function HomeApp() {
   const [sourceSeconds, setSourceSeconds] = useState<number | null>(null);
   const [rescue, setRescue] = useState<UrlRescue | null>(null);
   const [suggestion, setSuggestion] = useState<WorkflowIntent | null>(null);
+  const [multiPasteUrls, setMultiPasteUrls] = useState<string[] | null>(null);
   const topicInputRef = useRef<HTMLInputElement | null>(null);
   const instructionsRef = useRef<HTMLTextAreaElement | null>(null);
   const pastedIntoUrl = useRef(false);
@@ -1160,7 +1161,19 @@ export default function HomeApp() {
                       placeholder={t("urlPlaceholder")}
                       aria-describedby="source-limits"
                       value={url}
-                      onPaste={() => {
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData?.getData("text") || "";
+                        const detectedUrls = pasted
+                          .split(/[\r\n\t ,;]+/)
+                          .map((s) => s.trim())
+                          .filter((s) => /^https?:\/\/[^\s]+$/i.test(s));
+                        if (detectedUrls.length >= 2) {
+                          e.preventDefault();
+                          setMultiPasteUrls(detectedUrls);
+                          setUrl(detectedUrls[0]);
+                          return;
+                        }
+                        setMultiPasteUrls(null);
                         pastedIntoUrl.current = true;
                         // A paste that changes nothing fires no change event.
                         requestAnimationFrame(() => { pastedIntoUrl.current = false; });
@@ -1276,10 +1289,35 @@ export default function HomeApp() {
               </div>
             )}
 
+            {multiPasteUrls && multiPasteUrls.length >= 2 && (
+              <div className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 sm:mx-4 dark:text-emerald-200">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <ListOrdered className="size-3.5 shrink-0" />
+                  {t("multiLinksDetected", { count: multiPasteUrls.length })}
+                </span>
+                <Link
+                  href={`/workflows?tab=loop&urls=${encodeURIComponent(multiPasteUrls.join("\n"))}`}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                >
+                  {t("openInWorkLoop")}
+                </Link>
+              </div>
+            )}
+
             <div className="flex items-center gap-1 px-3 pb-3 sm:px-4">
               {!file && (
                 <Chip onClick={() => fileInputRef.current?.click()} disabled={controlsDisabled} aria-label={t("uploadFile")} aria-describedby="source-limits">
                   <Paperclip className="size-3.5" /><span className="hidden sm:inline">{t("upload")}</span>
+                </Chip>
+              )}
+              {!file && (
+                <Chip
+                  onClick={() => router.push("/workflows?tab=loop")}
+                  disabled={controlsDisabled}
+                  title={t("workLoopQuickLink")}
+                >
+                  <ListOrdered className="size-3.5" />
+                  <span className="hidden md:inline">{t("workLoopQuickLink")}</span>
                 </Chip>
               )}
 

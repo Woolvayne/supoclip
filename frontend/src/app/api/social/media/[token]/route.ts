@@ -1,25 +1,41 @@
-import { createProxyResponse, fetchBackend } from "@/server/backend-api";
+import {
+  createProxyResponse,
+  DEFAULT_FORWARDED_HEADERS,
+  fetchBackend,
+} from "@/server/backend-api";
 
-// Public, unauthenticated media endpoint. Instagram fetches Reels from a URL
-// rather than accepting uploads, so the backend mints a short-lived random
-// token per post and this route streams the clip for it. The token is the
-// only credential; it expires a few hours after publishing starts.
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
+const MEDIA_FORWARDED_HEADERS = [
+  ...DEFAULT_FORWARDED_HEADERS,
+  "access-control-allow-origin",
+  "access-control-allow-methods",
+  "access-control-expose-headers",
+] as const;
 
-export async function GET(
+async function proxyMedia(
   request: Request,
-  { params }: { params: Promise<{ token: string }> },
-) {
-  const { token } = await params;
+  method: "GET" | "HEAD",
+  token: string,
+): Promise<Response> {
+  const isProbe = token.toLowerCase() === "probe.mp4";
+  const hasMp4Suffix = /\.mp4$/i.test(token);
   const cleanToken = token.replace(/\.mp4$/i, "");
-  if (!SAFE_TOKEN.test(cleanToken)) {
+  if (!isProbe && !SAFE_TOKEN.test(cleanToken)) {
     return Response.json({ detail: "Media not found" }, { status: 404 });
   }
 
-  const upstream = await fetchBackend(`/social/media/${cleanToken}`, {
-    method: "GET",
+  const backendToken = isProbe
+    ? "probe.mp4"
+    : hasMp4Suffix
+      ? `${cleanToken}.mp4`
+      : cleanToken;
+
+  const upstream = await fetchBackend(`/social/media/${backendToken}`, {
+    method,
     extraHeaders: {
-      ...(request.headers.get("range") ? { Range: request.headers.get("range") as string } : {}),
+      ...(request.headers.get("range")
+        ? { Range: request.headers.get("range") as string }
+        : {}),
       ...(request.headers.get("if-range")
         ? { "If-Range": request.headers.get("if-range") as string }
         : {}),
@@ -27,14 +43,29 @@ export async function GET(
     cache: "no-store",
   });
 
-  return createProxyResponse(upstream);
+  if (method === "HEAD") {
+    const proxied = createProxyResponse(upstream, MEDIA_FORWARDED_HEADERS);
+    await proxied.body?.cancel().catch(() => undefined);
+    return new Response(null, {
+      status: proxied.status,
+      headers: proxied.headers,
+    });
+  }
+  return createProxyResponse(upstream, MEDIA_FORWARDED_HEADERS);
+}
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ token: string }> },
+) {
+  const { token } = await params;
+  return proxyMedia(request, "GET", token);
 }
 
 export async function HEAD(
   request: Request,
-  context: { params: Promise<{ token: string }> },
+  { params }: { params: Promise<{ token: string }> },
 ) {
-  const response = await GET(request, context);
-  await response.body?.cancel().catch(() => undefined);
-  return new Response(null, { status: response.status, headers: response.headers });
+  const { token } = await params;
+  return proxyMedia(request, "HEAD", token);
 }

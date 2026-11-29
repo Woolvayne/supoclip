@@ -545,5 +545,8 @@
   "sourceWatermark": "Kanal-Wasserzeichen (Credit)",
   "sourceWatermarkHint": "Brennt automatisch „Credit: Kanalname“ oben links ins Video ein und ergänzt den Credit in Social-Captions.",
   "sourceChannelLabel": "Eigener Kanalname (optional)",
-  "sourceChannelPlaceholder": "Automatisch vom Kanal erkennen"
+  "sourceChannelPlaceholder": "Automatisch vom Kanal erkennen",
+  "workLoopQuickLink": "Workschleife (Mehrere Links über Nacht)",
+  "multiLinksDetected": "{count} Links erkannt — nacheinander mit CPU-Pause abarbeiten?",
+  "openInWorkLoop": "In Workschleife öffnen →"
 }

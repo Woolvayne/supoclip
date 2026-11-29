@@ -545,5 +545,8 @@
   "sourceWatermark": "来源频道水印 (Credit)",
   "sourceWatermarkHint": "自动在视频左上角添加“Credit: 频道名称”水印，并在社交文案中附上来源署名。",
   "sourceChannelLabel": "自定义频道名称（可选）",
-  "sourceChannelPlaceholder": "自动识别来源频道"
+  "sourceChannelPlaceholder": "自动识别来源频道",
+  "workLoopQuickLink": "夜间工作循环（多链接顺序处理）",
+  "multiLinksDetected": "检测到 {count} 个链接 — 是否使用带 CPU 降温暂停的工作循环顺序处理？",
+  "openInWorkLoop": "在工作循环中打开 →"
 }

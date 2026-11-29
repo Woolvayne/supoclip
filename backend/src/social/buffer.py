@@ -84,8 +84,10 @@ query GetChannels($input: ChannelsInput!) {
     displayName
     descriptor
     service
+    type
     avatar
     isDisconnected
+    isLocked
   }
 }
 """
@@ -111,10 +113,66 @@ mutation CreatePost($input: CreatePostInput!) {
         id
         status
         dueAt
+        externalLink
+        error {
+          message
+          rawError
+        }
+        assets {
+          id
+          mimeType
+        }
       }
+    }
+    ... on LimitReachedError {
+      message
+    }
+    ... on InvalidInputError {
+      message
     }
     ... on MutationError {
       message
+    }
+  }
+}
+"""
+
+_GET_POST_QUERY = """
+query GetPost($input: PostInput!) {
+  post(input: $input) {
+    id
+    status
+    dueAt
+    sentAt
+    externalLink
+    shareMode
+    error {
+      message
+      rawError
+    }
+    assets {
+      id
+      mimeType
+    }
+  }
+}
+"""
+
+_GET_POST_WITH_METRICS_QUERY = """
+query GetPostWithMetrics($input: PostInput!) {
+  post(input: $input) {
+    id
+    status
+    dueAt
+    sentAt
+    externalLink
+    error {
+      message
+      rawError
+    }
+    metrics {
+      type
+      value
     }
   }
 }
@@ -254,6 +312,11 @@ class BufferProvider(SocialProvider):
                     "Buffer rejected the API key. Check your key at publish.buffer.com/settings/api.",
                     reauth=True,
                 )
+            if code in {"RATE_LIMIT_EXCEEDED", "UNEXPECTED"} or "rate limit" in lowered:
+                raise SocialProviderError(
+                    f"Buffer API temporary error ({code or 'retry'}): {msg}",
+                    retryable=True,
+                )
             raise SocialProviderError(f"Buffer API error while trying to {action}: {msg}")
 
         data = payload.get("data")
@@ -307,7 +370,7 @@ class BufferProvider(SocialProvider):
             for channel in channels:
                 if not isinstance(channel, dict):
                     continue
-                if channel.get("isDisconnected") is True:
+                if channel.get("isDisconnected") is True or channel.get("isLocked") is True:
                     continue
                 channel_id = str(channel.get("id") or "").strip()
                 if not channel_id or channel_id in seen_ids:
@@ -315,6 +378,7 @@ class BufferProvider(SocialProvider):
                 seen_ids.add(channel_id)
 
                 service = str(channel.get("service") or "social").strip().lower()
+                channel_type = str(channel.get("type") or "").strip().lower() or None
                 service_label = SERVICE_LABELS.get(service, service.capitalize())
                 raw_display = str(channel.get("displayName") or "").strip()
                 raw_name = str(channel.get("name") or "").strip()
@@ -332,6 +396,7 @@ class BufferProvider(SocialProvider):
                         metadata={
                             "channel_id": channel_id,
                             "service": service,
+                            "channel_type": channel_type,
                             "service_label": service_label,
                             "organization_id": org_id,
                             "organization_name": org_name,
@@ -373,6 +438,28 @@ class BufferProvider(SocialProvider):
             return {"facebook": {"type": "reel"}}
         return None
 
+    @staticmethod
+    def _default_scheduling_type(service: str, channel_type: Optional[str]) -> str:
+        # Buffer docs: Instagram personal profiles (type=profile) and Facebook
+        # groups (type=group) only support reminder/notification scheduling.
+        if (service == "instagram" and channel_type == "profile") or (
+            service == "facebook" and channel_type == "group"
+        ):
+            return "notification"
+        return "automatic"
+
+    @staticmethod
+    def _extract_post_error(post: Dict[str, Any]) -> str:
+        err_obj = post.get("error")
+        if isinstance(err_obj, dict):
+            msg = str(err_obj.get("message") or "").strip()
+            raw = str(err_obj.get("rawError") or "").strip()
+            if msg and raw and raw.lower() not in msg.lower():
+                return f"{msg} ({raw})"
+            if msg or raw:
+                return msg or raw
+        return "Buffer could not fetch or publish the video asset."
+
     def publish(self, access_token: str, request: PublishRequest) -> PublishResult:
         media_url = (request.public_media_url or "").strip()
         if not media_url or not media_url.lower().startswith("https://"):
@@ -391,6 +478,7 @@ class BufferProvider(SocialProvider):
             )
 
         service = str(meta.get("service") or "").strip().lower()
+        channel_type = str(meta.get("channel_type") or "").strip().lower() or None
         caption_limit = SERVICE_CAPTION_LIMITS.get(service, 2200)
         base_text = (request.caption or request.title or "").strip()
         text = build_caption(base_text, request.hashtags, caption_limit)
@@ -400,10 +488,11 @@ class BufferProvider(SocialProvider):
             video_asset["metadata"] = {"thumbnailOffset": 2000}
 
         mode = self.config.buffer_default_mode or "shareNow"
+        scheduling_type = self._default_scheduling_type(service, channel_type)
         post_input: Dict[str, Any] = {
             "channelId": channel_id,
             "text": text,
-            "schedulingType": "automatic",
+            "schedulingType": scheduling_type,
             "mode": mode,
             "assets": [{"video": video_asset}],
         }
@@ -415,33 +504,187 @@ class BufferProvider(SocialProvider):
 
         result_union = self._send_create_post(access_token, post_input)
         typename = str(result_union.get("__typename") or "")
-        if typename == "MutationError" or "message" in result_union:
+        is_error_union = (typename and typename != "PostActionSuccess") or (
+            "message" in result_union and "post" not in result_union
+        )
+        if is_error_union and scheduling_type == "automatic":
             err_msg = str(result_union.get("message") or "Buffer rejected the post.")
             lowered = err_msg.lower()
             # Instagram personal profiles and certain TikTok/Facebook channels
             # require reminder/notification scheduling instead of automatic direct post.
             if any(
                 hint in lowered
-                for hint in ("notification", "reminder", "personal profile")
+                for hint in (
+                    "notification",
+                    "reminder",
+                    "personal profile",
+                    "schedulingtype",
+                    "scheduling_type",
+                )
             ):
+                scheduling_type = "notification"
                 fallback_input = {**post_input, "schedulingType": "notification"}
                 result_union = self._send_create_post(access_token, fallback_input)
                 typename = str(result_union.get("__typename") or "")
+                is_error_union = (typename and typename != "PostActionSuccess") or (
+                    "message" in result_union and "post" not in result_union
+                )
 
-        if typename == "MutationError" or "message" in result_union:
-            err_msg = str(result_union.get("message") or "Buffer rejected the post.")
+        if is_error_union:
+            err_msg = str(
+                result_union.get("message")
+                or f"Buffer rejected the post ({typename or 'MutationError'})."
+            )
             raise SocialProviderError(
                 f"Buffer rejected the post: {err_msg}",
                 rejected=True,
             )
 
-        post = result_union.get("post") or {}
-        post_id = str(post.get("id") or "").strip() or None
+        post = result_union.get("post")
+        if not isinstance(post, dict):
+            raise SocialProviderError(
+                f"Buffer did not return a created post ({typename or 'unexpected response'}).",
+                rejected=True,
+            )
+        post_id = str(post.get("id") or "").strip()
+        if not post_id:
+            raise SocialProviderError(
+                "Buffer response contained no post ID; the video was not accepted.",
+                rejected=True,
+            )
+
+        post_status = str(post.get("status") or "").strip().lower()
+        if post_status == "error":
+            raise SocialProviderError(
+                f"Buffer failed to process the video: {self._extract_post_error(post)}",
+                rejected=True,
+            )
+
+        assets = post.get("assets")
+        if isinstance(assets, list) and len(assets) == 0:
+            raise SocialProviderError(
+                "Buffer created the post without the video attachment. Verify that "
+                f"{media_url} is publicly reachable over HTTPS without redirects.",
+                rejected=True,
+            )
+
+        external_link = str(post.get("externalLink") or "").strip()
+        resolved_url = (
+            external_link
+            if external_link.startswith("https://")
+            else BUFFER_DASHBOARD_URL
+        )
+
+        # Buffer fetches media asynchronously in the background when sending.
+        # For immediate automatic sends (shareNow), keep polling until Buffer
+        # confirms status == "sent" (or surfaces status == "error") so the
+        # dashboard never claims "published" while Buffer failed to fetch the MP4.
+        pending_handle: Optional[str] = None
+        if post_status == "sending" or (
+            mode == "shareNow"
+            and scheduling_type == "automatic"
+            and post_status == "scheduled"
+        ):
+            pending_handle = f"buffer:{post_id}"
+
         return PublishResult(
             external_post_id=post_id,
-            external_url=BUFFER_DASHBOARD_URL,
-            raw=post if isinstance(post, dict) else {},
+            external_url=resolved_url,
+            pending_handle=pending_handle,
+            raw=post,
         )
+
+    def resolve_pending(
+        self, access_token: str, pending_handle: str
+    ) -> Optional[PublishResult]:
+        """Poll Buffer's `post(input: { id })` until the video actually arrives (`sent`) or errors."""
+        raw_id = (pending_handle or "").strip()
+        if raw_id.startswith("buffer:"):
+            raw_id = raw_id[7:].strip()
+        if not raw_id:
+            raise SocialProviderError("Invalid Buffer pending handle.", rejected=True)
+
+        data = self._graphql(
+            access_token,
+            _GET_POST_QUERY,
+            {"input": {"id": raw_id}},
+            action="check Buffer post status",
+        )
+        post = data.get("post")
+        if not isinstance(post, dict) or not post.get("id"):
+            raise SocialProviderError(
+                f"Buffer post {raw_id} was not found (it may have been deleted or rejected).",
+                rejected=True,
+            )
+
+        status = str(post.get("status") or "").strip().lower()
+        if status == "error":
+            raise SocialProviderError(
+                f"Buffer failed to publish the video: {self._extract_post_error(post)}",
+                rejected=True,
+            )
+
+        assets = post.get("assets")
+        if isinstance(assets, list) and len(assets) == 0:
+            raise SocialProviderError(
+                "Buffer dropped the video attachment while processing the post.",
+                rejected=True,
+            )
+
+        external_link = str(post.get("externalLink") or "").strip()
+        resolved_url = (
+            external_link
+            if external_link.startswith("https://")
+            else BUFFER_DASHBOARD_URL
+        )
+
+        if status == "sent":
+            return PublishResult(
+                external_post_id=str(post["id"]),
+                external_url=resolved_url,
+                raw=post,
+            )
+
+        # If Buffer queued the post for a future slot (addToQueue / shareNext / customScheduled
+        # or dueAt > 5 minutes ahead), confirm acceptance once assets are attached.
+        share_mode = str(post.get("shareMode") or "").strip()
+        if status in {"needs_approval", "draft"}:
+            return PublishResult(
+                external_post_id=str(post["id"]),
+                external_url=resolved_url,
+                raw=post,
+            )
+        if status == "scheduled" and share_mode in {
+            "addToQueue",
+            "shareNext",
+            "customScheduled",
+        }:
+            return PublishResult(
+                external_post_id=str(post["id"]),
+                external_url=resolved_url,
+                raw=post,
+            )
+        due_at_raw = str(post.get("dueAt") or "").strip()
+        if status == "scheduled" and due_at_raw:
+            try:
+                from datetime import datetime, timedelta, timezone
+
+                parsed_due = datetime.fromisoformat(
+                    due_at_raw[:-1] + "+00:00" if due_at_raw.endswith("Z") else due_at_raw
+                )
+                if parsed_due.tzinfo is None:
+                    parsed_due = parsed_due.replace(tzinfo=timezone.utc)
+                if parsed_due - datetime.now(timezone.utc) > timedelta(minutes=5):
+                    return PublishResult(
+                        external_post_id=str(post["id"]),
+                        external_url=resolved_url,
+                        raw=post,
+                    )
+            except ValueError:
+                pass
+
+        # Still sending / immediate worker pickup in progress
+        return None
 
     def _send_create_post(
         self, access_token: str, post_input: Dict[str, Any]
@@ -461,6 +704,76 @@ class BufferProvider(SocialProvider):
     def fetch_metrics(
         self, access_token: str, external_post_id: str, account_metadata: Dict[str, Any]
     ) -> PostMetrics:
-        # Buffer's public GraphQL API exposes post status via post(input:{id});
-        # return an empty metrics snapshot when per-network insights are absent.
-        return PostMetrics(raw={"buffer_post_id": external_post_id})
+        post_id = (external_post_id or "").strip()
+        if not post_id:
+            return PostMetrics(raw={"buffer_post_id": external_post_id})
+        try:
+            data = self._graphql(
+                access_token,
+                _GET_POST_WITH_METRICS_QUERY,
+                {"input": {"id": post_id}},
+                action="load Buffer post metrics",
+            )
+        except SocialProviderError as exc:
+            if exc.reauth or exc.retryable:
+                raise
+            # Fall back to query without metrics if account lacks personal metrics scope
+            data = self._graphql(
+                access_token,
+                _GET_POST_QUERY,
+                {"input": {"id": post_id}},
+                action="load Buffer post status",
+            )
+
+        post = data.get("post")
+        if not isinstance(post, dict):
+            return PostMetrics(raw={"buffer_post_id": post_id, "buffer_status": "missing"})
+
+        status = str(post.get("status") or "").strip().lower()
+        external_link = str(post.get("externalLink") or "").strip() or None
+        error_text = self._extract_post_error(post) if status == "error" else None
+
+        views: Optional[int] = None
+        likes: Optional[int] = None
+        comments: Optional[int] = None
+        shares: Optional[int] = None
+        saves: Optional[int] = None
+        for entry in post.get("metrics") or []:
+            if not isinstance(entry, dict):
+                continue
+            m_type = str(entry.get("type") or "").strip().lower()
+            raw_val = entry.get("value")
+            if raw_val is None:
+                continue
+            try:
+                val = int(round(float(raw_val)))
+            except (TypeError, ValueError):
+                continue
+            if m_type in {"views", "video_views", "impressions", "plays"}:
+                views = max(views or 0, val)
+            elif m_type in {"likes", "reactions", "favorites"}:
+                likes = max(likes or 0, val)
+            elif m_type in {"comments", "replies"}:
+                comments = max(comments or 0, val)
+            elif m_type in {"shares", "reposts", "retweets"}:
+                shares = max(shares or 0, val)
+            elif m_type in {"saves", "bookmarks"}:
+                saves = max(saves or 0, val)
+
+        raw_payload: Dict[str, Any] = {
+            "buffer_post_id": post_id,
+            "buffer_status": status,
+        }
+        if external_link:
+            raw_payload["share_url"] = external_link
+        if error_text:
+            raw_payload["buffer_error"] = error_text
+
+        return PostMetrics(
+            views=views,
+            likes=likes,
+            comments=comments,
+            shares=shares,
+            saves=saves,
+            raw=raw_payload,
+        )

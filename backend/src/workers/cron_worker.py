@@ -32,6 +32,7 @@ from .media_cleanup import cleanup_media, copy_pending_uploads, sweep_orphaned_m
 from .redis_settings import arq_redis_settings, on_arq_startup  # noqa: E402
 from .media_replication import check_media_storage, replicate_pending_media  # noqa: E402
 from .tasks import (  # noqa: E402
+    advance_due_work_loops,
     check_auto_clip_workflows,
     dispatch_scheduled_social_posts,
     refresh_social_metrics,
@@ -68,7 +69,8 @@ class CronWorkerSettings:
         ),
         scheduled(sweep_orphaned_media, hour={0, 6, 12, 18}, minute=15),
         scheduled(copy_pending_uploads, second=10, run_at_startup=True, timeout=1800),
-        scheduled(dispatch_scheduled_social_posts, second=0, timeout=300),
+        scheduled(dispatch_scheduled_social_posts, second={0, 15, 30, 45}, timeout=300),
+        scheduled(advance_due_work_loops, second={5, 20, 35, 50}, run_at_startup=True, timeout=300),
         scheduled(refresh_social_metrics, minute=7, second=0, timeout=1800),
         # Watched YouTube channels: tick every minute so scheduled clock-time
         # batches (e.g. 21:00 local time) fire on the minute while continuous

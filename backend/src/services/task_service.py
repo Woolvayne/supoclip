@@ -1389,10 +1389,13 @@ class TaskService(ClipEditingMixin):
                 return None
 
         # Get clips
+        from ..social.public_media import build_public_clip_url
+
         clips = await self.clip_repo.get_clips_by_task(self.db, task_id)
         task["clips"] = [
             {
                 **{key: value for key, value in clip.items() if key != "file_path"},
+                "public_url": build_public_clip_url(clip["id"], self.config),
                 "caption_settings": await run_in_thread(
                     MediaStorage().caption_settings,
                     clip["file_path"],

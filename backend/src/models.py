@@ -595,3 +595,148 @@ class AutoClipWorkflow(Base):
         Index("idx_auto_clip_workflows_user_id", "user_id"),
         Index("idx_auto_clip_workflows_enabled", "enabled"),
     )
+
+
+class WorkLoopBatch(Base):
+    """Overnight sequential multi-link batch loop ('Workschleife') with CPU cooldown & auto-posting."""
+
+    __tablename__ = "work_loop_batches"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_uuid_string
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    team_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("teams.id", ondelete="CASCADE"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="running", server_default=sql_text("'running'")
+    )
+    cooldown_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sql_text("true")
+    )
+    cooldown_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=300, server_default=sql_text("300")
+    )
+    next_item_not_before: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    clip_length: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="auto", server_default=sql_text("'auto'")
+    )
+    caption_template: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default=sql_text("'default'")
+    )
+    output_format: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="vertical", server_default=sql_text("'vertical'")
+    )
+    processing_mode: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="fast", server_default=sql_text("'fast'")
+    )
+    add_subtitles: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sql_text("true")
+    )
+    source_watermark: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sql_text("true")
+    )
+    publish_mode: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="off", server_default=sql_text("'off'")
+    )
+    schedule_interval_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=120, server_default=sql_text("120")
+    )
+    initial_delay_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    max_clips_to_publish: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default=sql_text("3")
+    )
+    target_account_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
+    )
+    webhook_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    total_items: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    completed_items: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    failed_items: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    total_clips_created: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    total_posts_created: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    finished_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        Index("idx_work_loop_batches_user_id", "user_id"),
+        Index("idx_work_loop_batches_status", "status"),
+    )
+
+
+class WorkLoopItem(Base):
+    """Single video link inside a sequential WorkLoopBatch."""
+
+    __tablename__ = "work_loop_items"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_uuid_string
+    )
+    batch_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("work_loop_batches.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default=sql_text("'pending'")
+    )
+    task_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True
+    )
+    clips_created: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    posts_created: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    post_action_done: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sql_text("false")
+    )
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    finished_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        Index("idx_work_loop_items_batch_pos", "batch_id", "position"),
+        Index("idx_work_loop_items_task_id", "task_id"),
+    )

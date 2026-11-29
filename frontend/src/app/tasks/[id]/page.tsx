@@ -55,6 +55,7 @@ import {
   Clock,
   Edit2,
   ExternalLink,
+  Link2,
   Link2Off,
   Loader2,
   MessageSquareText,
@@ -120,6 +121,7 @@ interface Clip extends WorkflowClipFields {
   clip_order: number;
   created_at: string;
   video_url: string;
+  public_url?: string | null;
   // Virality scores
   virality_score: number;
   hook_score: number;
@@ -1029,8 +1031,32 @@ export default function TaskPage() {
   // One lock for every view: a clip being re-rendered can't be edited, deleted, published or opened in the studio.
   const renderingClip = (clip: Clip) => Boolean(clipJob && clipJobActive && (clipJob.clipIds === "all" || clipJob.clipIds.includes(clip.id)));
 
+  const copyClipPublicMp4Url = (clip: Clip) => {
+    const resolved =
+      clip.public_url ||
+      (typeof window !== "undefined"
+        ? `${window.location.origin}${getClipUrl(clip.video_url, clip.filename)}`
+        : clip.video_url);
+    void navigator.clipboard.writeText(resolved).then(() => {
+      toast.success(t("copiedPublicMp4Url"));
+    });
+  };
+
   const publishButton = (clip: Clip) => task?.status === "completed" && !readOnly && !renderingClip(clip) ? (
     <>
+      {clip.public_url ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 gap-1.5 text-xs"
+          onClick={() => copyClipPublicMp4Url(clip)}
+          title={clip.public_url}
+        >
+          <Link2 className="size-3.5" />
+          <span className="hidden sm:inline">{t("copyPublicMp4Url")}</span>
+        </Button>
+      ) : null}
       <ClipAutoPostButton
         taskId={task.id}
         clip={clip}

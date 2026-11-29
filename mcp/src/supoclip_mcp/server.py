@@ -1154,6 +1154,126 @@ async def supoclip_trigger_channel_workflow(
     return _json(data)
 
 
+@mcp.tool(
+    name="supoclip_list_work_loops",
+    annotations={
+        "title": "List Sequential Workschleife Batches",
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+)
+@tool_errors
+async def supoclip_list_work_loops(
+    limit: Annotated[
+        int, Field(description="Maximum number of Workschleife batches to return (1-100).", ge=1, le=100)
+    ] = 25,
+) -> str:
+    """List sequential multi-link batch loops ('Workschleifen') and their per-video status."""
+    data = await _client().request("GET", "/work-loops", params={"limit": limit})
+    return _json(data)
+
+
+@mcp.tool(
+    name="supoclip_create_work_loop",
+    annotations={
+        "title": "Create Sequential Multi-Link Workschleife",
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": True,
+    },
+)
+@tool_errors
+async def supoclip_create_work_loop(
+    urls: Annotated[
+        list[str],
+        Field(description="Ordered list of video URLs to process strictly one after another.", min_length=1),
+    ],
+    cooldown_enabled: Annotated[
+        bool,
+        Field(description="Pause between videos so the VPS CPU can cool down."),
+    ] = True,
+    cooldown_minutes: Annotated[
+        float,
+        Field(description="Minutes of CPU cooldown pause between videos (0-1440).", ge=0, le=1440),
+    ] = 5.0,
+    publish_mode: Annotated[
+        str,
+        Field(description="Post-render action: 'off', 'scheduled' (staggered), or 'immediate'."),
+    ] = "off",
+    schedule_interval_minutes: Annotated[
+        int,
+        Field(description="Minutes between scheduled clips when publish_mode='scheduled'.", ge=5, le=10080),
+    ] = 120,
+    initial_delay_minutes: Annotated[
+        int,
+        Field(description="Initial delay in minutes before the first scheduled post.", ge=0, le=10080),
+    ] = 0,
+    max_clips_to_publish: Annotated[
+        int,
+        Field(description="Top viral clips per video to publish (0 = all clips).", ge=0, le=30),
+    ] = 3,
+    target_account_ids: Annotated[
+        list[str] | None,
+        Field(description="Optional connected social/Buffer account IDs (empty/null = all active)."),
+    ] = None,
+    clip_length: Annotated[
+        str,
+        Field(description="Clip length preset: 'auto', '<30s', '30-60s', '60-90s', or '90-180s'."),
+    ] = "auto",
+    caption_template: Annotated[
+        str,
+        Field(description="Subtitle template id (e.g. 'default', 'hormozi', 'mrbeast', 'tiktok')."),
+    ] = "default",
+    name: Annotated[
+        str | None,
+        Field(description="Optional display name for this overnight Workschleife."),
+    ] = None,
+) -> str:
+    """Create and start a sequential multi-link batch workflow ('Workschleife')."""
+    payload: dict[str, Any] = {
+        "urls": urls,
+        "cooldown_enabled": cooldown_enabled,
+        "cooldown_minutes": cooldown_minutes,
+        "publish_mode": publish_mode,
+        "schedule_interval_minutes": schedule_interval_minutes,
+        "initial_delay_minutes": initial_delay_minutes,
+        "max_clips_to_publish": max_clips_to_publish,
+        "target_account_ids": target_account_ids or [],
+        "clip_length": clip_length,
+        "caption_template": caption_template,
+    }
+    if name:
+        payload["name"] = name
+    data = await _client().request("POST", "/work-loops", json_body=payload)
+    return _json(data)
+
+
+@mcp.tool(
+    name="supoclip_control_work_loop",
+    annotations={
+        "title": "Pause, Resume, Skip Cooldown, or Cancel a Workschleife",
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": True,
+    },
+)
+@tool_errors
+async def supoclip_control_work_loop(
+    batch_id: Annotated[str, Field(description="Workschleife batch ID.", min_length=1)],
+    action: Annotated[
+        Literal["pause", "resume", "skip-cooldown", "cancel"],
+        Field(description="Control action to apply to the Workschleife."),
+    ],
+) -> str:
+    """Control an active or paused sequential Workschleife."""
+    data = await _client().request("POST", f"/work-loops/{batch_id}/{action}")
+    return _json(data)
+
+
 def main() -> None:
     """Console-script entry point."""
     if SETTINGS.mcp_transport == "stdio":

@@ -672,7 +672,13 @@ export BUFFER_ENABLED="true"
 export BUFFER_DEFAULT_MODE="shareNow"
 export APP_BASE_URL="${MAIN_URL}"
 export SOCIAL_OAUTH_REDIRECT_BASE_URL="${MAIN_URL}"
-export SOCIAL_PUBLIC_MEDIA_BASE_URL="${SSLIP_STD_URL}"
+if [ -z "${SOCIAL_PUBLIC_MEDIA_BASE_URL:-}" ]; then
+  if curl -fsS --max-time 3 "${SSLIP_STD_URL}/direct-api/health/db" >/dev/null 2>&1; then
+    export SOCIAL_PUBLIC_MEDIA_BASE_URL="${SSLIP_STD_URL}"
+  else
+    export SOCIAL_PUBLIC_MEDIA_BASE_URL="${MAIN_URL}"
+  fi
+fi
 
 export MEDIA_STORAGE=local
 export TEMP_DIR=/var/lib/supoclip/uploads

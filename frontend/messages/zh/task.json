@@ -308,5 +308,7 @@
   },
   "sourceRange": "片段 {start}–{end}",
   "sourceCreditBadge": "Credit: {channel}",
-  "sourceCreditTooltip": "已在片段及社交文案中启用“Credit: {channel}”来源频道水印"
+  "sourceCreditTooltip": "已在片段及社交文案中启用“Credit: {channel}”来源频道水印",
+  "copyPublicMp4Url": "复制公网 HTTPS MP4 链接",
+  "copiedPublicMp4Url": "已复制公网 HTTPS MP4 链接！"
 }

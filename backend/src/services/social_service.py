@@ -67,7 +67,9 @@ _PROVIDER_FLAG_GATES: dict[str, tuple[str, str]] = {
 PUBLISH_JOB_NAME = "publish_social_post"
 OAUTH_STATE_TTL_SECONDS = 600
 MEDIA_TOKEN_TTL_HOURS = 3
-BUFFER_MEDIA_TOKEN_TTL_HOURS = 168
+# Buffer fetches media asynchronously when a queued or scheduled post goes live,
+# which can be days or weeks after createPost. Keep Buffer tokens valid for 1 year.
+BUFFER_MEDIA_TOKEN_TTL_HOURS = 24 * 365
 # Instagram fetches the video while it processes the container (polled for up
 # to 10 minutes), so presigned S3 URLs outlive one publish attempt comfortably.
 PUBLIC_MEDIA_URL_TTL_SECONDS = MEDIA_TOKEN_TTL_HOURS * 3600
@@ -988,7 +990,7 @@ class SocialService:
         limit: int = 100,
         team_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        return await self.repo.list_posts(
+        posts = await self.repo.list_posts(
             self.db,
             user_id,
             task_id=task_id,
@@ -997,6 +999,37 @@ class SocialService:
             limit=limit,
             **_team_kw(team_id),
         )
+        # When viewing a task/clip in the dashboard, opportunistically resolve
+        # Buffer posts that were accepted >=3s ago so live UI polling reflects
+        # Buffer's actual delivery/error state within seconds.
+        if task_id or clip_id:
+            now = datetime.now(timezone.utc)
+            refreshed_any = False
+            for item in posts:
+                handle = str(item.get("pending_handle") or "")
+                if (
+                    item.get("provider") == "buffer"
+                    and item.get("status") == "publishing"
+                    and handle.startswith("buffer:")
+                ):
+                    updated_at = _parse_datetime(item.get("updated_at"))
+                    if updated_at is None or (now - updated_at).total_seconds() >= 3.0:
+                        try:
+                            await self.resolve_pending_post(item)
+                            refreshed_any = True
+                        except Exception:  # noqa: BLE001
+                            pass
+            if refreshed_any:
+                posts = await self.repo.list_posts(
+                    self.db,
+                    user_id,
+                    task_id=task_id,
+                    clip_id=clip_id,
+                    status=status,
+                    limit=limit,
+                    **_team_kw(team_id),
+                )
+        return posts
 
     async def get_post(
         self, user_id: str, post_id: str, *, team_id: Optional[str] = None
@@ -1116,12 +1149,17 @@ class SocialService:
         S3 renders are downloaded into a leased local copy (held until the
         surrounding ``media_work`` scope ends) only for platforms that take an
         upload. Instagram pulls a URL instead: a presigned S3 URL, or the
-        token-gated media route for local storage.
+        token-gated media route for local storage. Buffer requires a direct,
+        non-expiring public HTTPS `.mp4` URL (never a 307 redirect to a short-lived
+        presigned S3 URL).
         """
+        from ..social.public_media import select_reachable_public_media_url
+
         reference = post.get("source_file_path") or ""
         if not post.get("clip_id") or not reference:
             raise SocialProviderError("The clip for this post was deleted.")
         missing = SocialProviderError("The clip file no longer exists; regenerate it first.")
+        is_buffer = post.get("provider") == "buffer"
         try:
             if is_s3(reference):
                 if provider.needs_local_file:
@@ -1129,8 +1167,9 @@ class SocialService:
                     return str(local), None
                 if not await run_in_thread(self.storage.exists, reference):
                     raise missing
-                url = await run_in_thread(self.public_media_redirect_url, reference)
-                return reference, url
+                if not is_buffer:
+                    url = await run_in_thread(self.public_media_redirect_url, reference)
+                    return reference, url
         except SocialProviderError:
             raise
         except STORAGE_ERRORS as exc:
@@ -1141,15 +1180,30 @@ class SocialService:
                 f"Clip storage is temporarily unavailable ({type(exc).__name__}).",
                 retryable=True,
             ) from exc
-        if not Path(reference).exists():
+        if not is_s3(reference) and not Path(reference).exists():
             raise missing
         public_url = None
         if post.get("media_token"):
-            suffix = ".mp4" if post.get("provider") == "buffer" else ""
-            public_url = (
-                f"{self.config.social_public_media_base_url}/api/social/media/"
-                f"{post['media_token']}{suffix}"
-            )
+            suffix = ".mp4" if is_buffer else ""
+            rel_path = f"/api/social/media/{post['media_token']}{suffix}"
+            if is_buffer:
+                public_url, probe_attempts = await run_in_thread(
+                    select_reachable_public_media_url,
+                    rel_path,
+                    config=self.config,
+                )
+                if probe_attempts and not any(item.get("ok") for item in probe_attempts):
+                    tried = "; ".join(
+                        f"{item.get('url')} -> {item.get('error')}"
+                        for item in probe_attempts[:3]
+                    )
+                    raise SocialProviderError(
+                        "Public HTTPS video URL is not reachable externally for Buffer "
+                        f"({tried}). Check Caddy/HTTPS port forwarding and SOCIAL_PUBLIC_MEDIA_BASE_URL.",
+                        retryable=True,
+                    )
+            else:
+                public_url = f"{self.config.social_public_media_base_url}{rel_path}"
         return reference, public_url
 
     # ------------------------------------------------------------------
@@ -1255,11 +1309,18 @@ class SocialService:
         if not result.pending_handle:
             await self._mark_published(post, account, result.external_post_id, result.external_url)
         else:
+            pending_fields: Dict[str, Any] = {
+                "status": "publishing",
+                "pending_handle": result.pending_handle,
+            }
+            if result.external_post_id:
+                pending_fields["external_post_id"] = result.external_post_id
+            if result.external_url:
+                pending_fields["external_url"] = result.external_url
             await self.repo.update_post(
                 self.db,
                 post_id,
-                status="publishing",
-                pending_handle=result.pending_handle,
+                **pending_fields,
             )
             logger.info(
                 "Post %s accepted by %s, awaiting processing (%s)",
@@ -1280,6 +1341,13 @@ class SocialService:
             _fallback_post_url(post["provider"], account, external_post_id)
             if external_post_id else None
         )
+        # Buffer fetches media asynchronously when a queued/scheduled slot fires
+        # (sometimes days after createPost), so never shorten Buffer's media token TTL to 1 hour.
+        post_publish_ttl = (
+            timedelta(hours=BUFFER_MEDIA_TOKEN_TTL_HOURS)
+            if post.get("provider") == "buffer"
+            else timedelta(hours=1)
+        )
         await self.repo.update_post(
             self.db,
             post["id"],
@@ -1289,7 +1357,7 @@ class SocialService:
             pending_handle=None,
             error_message=None,
             published_at=datetime.now(timezone.utc),
-            media_token_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            media_token_expires_at=datetime.now(timezone.utc) + post_publish_ttl,
         )
         logger.info("Published post %s to %s: %s", post["id"], post["provider"], url)
         capture_event(
@@ -1519,10 +1587,26 @@ class SocialService:
                 )
             raise SocialValidationError(str(exc)) from exc
         await self.repo.insert_metrics(self.db, post["id"], metrics.as_dict(), metrics.raw)
-        share_url = (metrics.raw or {}).get("share_url")
-        if not post.get("external_url") and isinstance(share_url, str) and share_url.startswith("https://"):
-            # TikTok post links need the creator's handle, which we can't read;
-            # the video query returns a canonical share link instead.
+        raw_info = metrics.raw or {}
+        if raw_info.get("buffer_status") == "error":
+            err_msg = str(
+                raw_info.get("buffer_error")
+                or "Buffer reported an error while publishing this video."
+            )[:2000]
+            await self.repo.update_post(
+                self.db,
+                post["id"],
+                status="failed",
+                error_message=f"Buffer failed to publish the video: {err_msg}",
+            )
+            return await self.repo.get_post(self.db, post["id"]) or post
+        share_url = raw_info.get("share_url")
+        if (
+            (not post.get("external_url") or post.get("external_url") == "https://publish.buffer.com")
+            and isinstance(share_url, str)
+            and share_url.startswith("https://")
+        ):
+            # TikTok and Buffer post links resolve to the canonical destination URL once sent.
             await self.repo.update_post(self.db, post["id"], external_url=share_url)
         refreshed = await self.repo.get_post(self.db, post["id"]) or post
         return refreshed

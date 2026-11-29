@@ -545,5 +545,8 @@
   "sourceWatermark": "Source channel credit",
   "sourceWatermarkHint": "Automatically burns \"Credit: ChannelName\" into the top-left safe zone and appends creator credit to social captions.",
   "sourceChannelLabel": "Custom channel name (optional)",
-  "sourceChannelPlaceholder": "Auto-detect from source channel"
+  "sourceChannelPlaceholder": "Auto-detect from source channel",
+  "workLoopQuickLink": "Work Loop (Multiple links overnight)",
+  "multiLinksDetected": "{count} links detected — process sequentially with CPU cooldown?",
+  "openInWorkLoop": "Open in Work Loop →"
 }

@@ -308,5 +308,7 @@
   },
   "sourceRange": "Part {start}–{end}",
   "sourceCreditBadge": "Credit: {channel}",
-  "sourceCreditTooltip": "Channel watermark \"Credit: {channel}\" burned into clips & included in social captions"
+  "sourceCreditTooltip": "Channel watermark \"Credit: {channel}\" burned into clips & included in social captions",
+  "copyPublicMp4Url": "Copy public HTTPS MP4 URL",
+  "copiedPublicMp4Url": "Public HTTPS MP4 URL copied!"
 }

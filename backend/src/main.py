@@ -266,6 +266,7 @@ def create_app(
     from .api.routes.account import router as account_router
     from .api.routes.social import router as social_router
     from .api.routes.auto_clip import router as auto_clip_router
+    from .api.routes.work_loops import router as work_loops_router
     from .api.routes.email_preferences import router as email_preferences_router
     from .api.routes.feature_flags import router as feature_flags_router
     from .api.routes.fx import router as fx_router
@@ -282,6 +283,7 @@ def create_app(
     app.include_router(account_router)
     app.include_router(social_router)
     app.include_router(auto_clip_router)
+    app.include_router(work_loops_router)
     app.include_router(email_preferences_router)
     app.include_router(feature_flags_router)
     app.include_router(fx_router)

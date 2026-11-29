@@ -545,5 +545,8 @@
   "sourceWatermark": "Marca de agua del canal (Credit)",
   "sourceWatermarkHint": "Incrusta automáticamente «Credit: Canal» arriba a la izquierda y añade el crédito en los textos sociales.",
   "sourceChannelLabel": "Nombre del canal personalizado (opcional)",
-  "sourceChannelPlaceholder": "Detectar automáticamente del canal"
+  "sourceChannelPlaceholder": "Detectar automáticamente del canal",
+  "workLoopQuickLink": "Bucle de trabajo (Varios enlaces por la noche)",
+  "multiLinksDetected": "{count} enlaces detectados — ¿procesar uno tras otro con pausa de CPU?",
+  "openInWorkLoop": "Abrir en bucle de trabajo →"
 }

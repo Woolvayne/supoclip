@@ -545,5 +545,8 @@
   "sourceWatermark": "Watermark kredit kanal",
   "sourceWatermarkHint": "Menambahkan \"Credit: NamaKanal\" secara otomatis di pojok kiri atas video dan di caption sosial.",
   "sourceChannelLabel": "Nama kanal khusus (opsional)",
-  "sourceChannelPlaceholder": "Deteksi otomatis dari kanal sumber"
+  "sourceChannelPlaceholder": "Deteksi otomatis dari kanal sumber",
+  "workLoopQuickLink": "Work Loop (Banyak link semalaman)",
+  "multiLinksDetected": "{count} link terdeteksi — proses berurutan dengan jeda CPU?",
+  "openInWorkLoop": "Buka di Work Loop →"
 }

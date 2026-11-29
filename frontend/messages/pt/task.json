@@ -308,5 +308,7 @@
   },
   "sourceRange": "Parte {start}–{end}",
   "sourceCreditBadge": "Credit: {channel}",
-  "sourceCreditTooltip": "Marca d'água \"Credit: {channel}\" ativa nos clipes e legendas sociais"
+  "sourceCreditTooltip": "Marca d'água \"Credit: {channel}\" ativa nos clipes e legendas sociais",
+  "copyPublicMp4Url": "Copiar URL MP4 HTTPS pública",
+  "copiedPublicMp4Url": "URL MP4 HTTPS pública copiada!"
 }

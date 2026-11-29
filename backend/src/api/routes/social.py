@@ -418,13 +418,122 @@ async def delete_post(post_id: str, request: Request, db: AsyncSession = Depends
 
 
 # ----------------------------------------------------------------------
-# Public media (Instagram fetches the video from a URL)
+# Public media (Buffer & Instagram fetch videos directly via public HTTPS URL)
 # ----------------------------------------------------------------------
+_MP4_FTYP_PROBE_BYTES = (
+    b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41"
+    b"\x00\x00\x00\x08free"
+)
+
+
+@router.get("/public-media-status")
+async def get_public_media_status(
+    request: Request, db: AsyncSession = Depends(get_db)
+):
+    """Verify and report whether public HTTPS `.mp4` URLs are reachable for Buffer/Instagram."""
+    from ...social.public_media import (
+        candidate_public_media_base_urls,
+        select_reachable_public_media_url,
+    )
+
+    await _allowed_context(request, db)
+    cfg = get_config()
+    probe_path = "/api/social/media/probe.mp4"
+    chosen_url, attempts = await run_in_thread(
+        select_reachable_public_media_url, probe_path, config=cfg
+    )
+    candidates = candidate_public_media_base_urls(cfg)
+    https_ok = chosen_url.lower().startswith("https://")
+    probe_ok = https_ok and (
+        not attempts or any(bool(item.get("ok")) for item in attempts)
+    )
+    active_base = (
+        chosen_url[: -len(probe_path)]
+        if chosen_url.endswith(probe_path)
+        else (candidates[0] if candidates else "")
+    )
+    return {
+        "ok": probe_ok,
+        "https": https_ok,
+        "active_base_url": active_base,
+        "probe_url": chosen_url,
+        "candidates": candidates,
+        "checks": attempts,
+    }
+
+
+@router.get("/media/probe.mp4")
+@router.head("/media/probe.mp4", include_in_schema=False)
+async def get_public_media_probe(request: Request):
+    """Lightweight unauthenticated MP4 header probe to verify external HTTPS reachability."""
+    from fastapi.responses import Response
+    from ...social.public_media import PUBLIC_VIDEO_HEADERS
+
+    headers = {
+        **PUBLIC_VIDEO_HEADERS,
+        "Content-Type": "video/mp4",
+        "Content-Length": str(len(_MP4_FTYP_PROBE_BYTES)),
+        "Content-Disposition": 'inline; filename="probe.mp4"',
+    }
+    if (request.method or "GET").upper() == "HEAD":
+        return Response(content=b"", status_code=200, media_type="video/mp4", headers=headers)
+    return Response(
+        content=_MP4_FTYP_PROBE_BYTES,
+        status_code=200,
+        media_type="video/mp4",
+        headers=headers,
+    )
+
+
+@router.get("/media/clip/{clip_id}/{filename}")
+@router.head("/media/clip/{clip_id}/{filename}", include_in_schema=False)
+async def get_public_clip_media(
+    clip_id: str,
+    filename: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Serve any rendered clip via its permanent HMAC-signed public `.mp4` URL."""
+    from ...media_storage import MediaStorage, media_work
+    from ...repositories.clip_repository import ClipRepository
+    from ...social.public_media import serve_video_file_with_ranges, verify_clip_media_token
+
+    cfg = get_config()
+    if not verify_clip_media_token(clip_id, filename, cfg):
+        raise HTTPException(status_code=404, detail="Media not found")
+
+    clip = await ClipRepository.get_clip_by_id(db, clip_id)
+    if not clip or not clip.get("file_path"):
+        raise HTTPException(status_code=404, detail="Media not found")
+
+    reference = str(clip["file_path"])
+    clip_filename = str(clip.get("filename") or f"clip_{clip_id}.mp4")
+    await db.close()
+
+    if is_s3(reference):
+        @media_work
+        async def _serve_s3_clip():
+            local_path = await run_in_thread(MediaStorage().local_path, reference)
+            return serve_video_file_with_ranges(
+                request, Path(local_path), filename=clip_filename
+            )
+
+        return await _serve_s3_clip()
+
+    return serve_video_file_with_ranges(
+        request, Path(reference), filename=clip_filename
+    )
+
+
 @router.get("/media/{media_token}")
+@router.head("/media/{media_token}", include_in_schema=False)
 async def get_public_media(
     media_token: str, request: Request, db: AsyncSession = Depends(get_db, scope="function")
 ):
-    """Serve a clip to a platform using a short-lived, unguessable token."""
+    """Serve a clip to Buffer/Instagram with GET, HEAD, and RFC-9110 byte-range support."""
+    from ...media_storage import MediaStorage, media_work
+    from ...social.public_media import serve_video_file_with_ranges
+
     service = _service(request, db)
     reference = await service.get_public_media_reference(media_token)
     if reference is None:
@@ -432,13 +541,17 @@ async def get_public_media(
     # Release the session before streaming (see get_clip_file in tasks.py).
     await db.close()
     if is_s3(reference):
+        # Buffer requires a direct .mp4 stream (not a 307 redirect to an expiring S3 URL).
+        if media_token.lower().endswith(".mp4"):
+            @media_work
+            async def _serve_s3_post():
+                local_path = await run_in_thread(MediaStorage().local_path, reference)
+                return serve_video_file_with_ranges(
+                    request, Path(local_path), filename=Path(reference).name
+                )
+
+            return await _serve_s3_post()
         url = await run_in_thread(service.public_media_redirect_url, reference)
         return RedirectResponse(url, status_code=307, headers={"Cache-Control": "private, no-store"})
     path = Path(reference)
-    return FileResponse(
-        path=str(path),
-        media_type="video/mp4",
-        filename=path.name,
-        content_disposition_type="inline",
-        headers={"Cache-Control": "private, no-store"},
-    )
+    return serve_video_file_with_ranges(request, path, filename=path.name)

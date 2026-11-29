@@ -212,6 +212,16 @@ async def process_video_task(
         finally:
             # The slot is held only while this process is actually rendering.
             await release_video_slot(ctx["redis"], user_id, task_id, team_id=task_team_id)
+            # Advance any sequential Workschleife batch owning this task (starting CPU cooldown or next link).
+            try:
+                from ..runtime_settings import load_runtime_settings_cache
+                from ..services.work_loop_service import WorkLoopService
+
+                async with AsyncSessionLocal() as loop_db:
+                    await load_runtime_settings_cache(loop_db)
+                    await WorkLoopService(loop_db).on_task_finished(task_id)
+            except Exception:
+                logger.exception("Could not advance work loop after task %s", task_id)
             # Hand it to the workspace's next task now instead of after its deferral.
             try:
                 async with AsyncSessionLocal() as wake_db:
@@ -281,6 +291,29 @@ async def check_auto_clip_workflows(ctx: Dict[str, Any]) -> Dict[str, Any]:
 
     async with AsyncSessionLocal() as db:
         return await AutoClipService(db).check_new_uploads()
+
+
+async def advance_work_loop_batch(ctx: Dict[str, Any], batch_id: str) -> Dict[str, Any]:
+    """Wake a Workschleife right when its CPU cooldown pause finishes."""
+    from ..database import AsyncSessionLocal
+    from ..runtime_settings import load_runtime_settings_cache
+    from ..services.work_loop_service import WorkLoopService
+
+    set_trace_id(f"workloop-{batch_id}")
+    async with AsyncSessionLocal() as db:
+        await load_runtime_settings_cache(db)
+        return await WorkLoopService(db).advance_batch(batch_id)
+
+
+async def advance_due_work_loops(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """Cron: reconcile active Workschleifen and wake elapsed CPU cooldowns."""
+    from ..database import AsyncSessionLocal
+    from ..runtime_settings import load_runtime_settings_cache
+    from ..services.work_loop_service import WorkLoopService
+
+    async with AsyncSessionLocal() as db:
+        await load_runtime_settings_cache(db)
+        return await WorkLoopService(db).advance_due_batches()
 
 
 async def refresh_social_metrics(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -419,6 +452,7 @@ class WorkerSettings:
         # Results are not kept so a finished job's id ("social:{post}:{attempt}")
         # frees up; a dead job's post is failed by the stale-publishing sweep.
         func(publish_social_post, timeout=PUBLISH_JOB_TIMEOUT_SECONDS, keep_result=0),
+        func(advance_work_loop_batch, timeout=300, max_tries=1, keep_result=0),
     ]
     queue_name = "supoclip_tasks"
     health_check_interval = 30

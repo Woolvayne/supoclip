@@ -9,6 +9,13 @@ Add a line here when a pull request changes something a user can see. Use **New*
 - **New:** Workflows. Watch a YouTube channel and every new upload is clipped automatically — add the channel by link or @handle on the new Workflows tab, and each new video becomes a highlights task with your usual settings minutes after it goes up. Existing uploads are never clipped as backlog, a video you already queued by hand is not processed twice, and pausing a workflow stops the clipping until you turn it back on. ([#2](https://github.com/Woolvayne/supoclip/pull/2))
 - **New:** Three more animated caption styles that change the shape of your subtitles instead of only their look: Caption Card puts each line on a clean paper card in the lower third, One Word shows one huge word at a time, and Lower Third draws a broadcast-style name bar with an accent block. Unlike the existing animated styles, they keep the same shape at every edit intensity, and the clip's title is drawn in the style's own font. ([#3](https://github.com/Woolvayne/supoclip/pull/3))
 
+## 2026-11-22
+
+- **Fixed:** Publishing to Buffer shows the caption you wrote instead of a block of JSON. Caption drafts that come back as the model's raw JSON object are now read properly — with stray code fences, trailing commas, single quotes or a cut-off answer — and never end up in the post description, title or hashtags. ([#9](https://github.com/Woolvayne/supoclip/pull/9))
+- **Improved:** The source credit in the video is bigger and names the platform before the creator, for example "Credit: YouTube · Kanalname", so viewers can see where the clip came from at a glance. Custom credit text stays exactly as typed, and uploads keep the plain "Credit: Kanalname". ([#9](https://github.com/Woolvayne/supoclip/pull/9))
+- **Fixed:** Buffer publishing works again: a post is only reported as published once Buffer confirms it was sent, a rejected post shows Buffer's own error instead of a false success, and clips keep their public video link long enough for Buffer to fetch them, including posts scheduled hours ahead. ([#7](https://github.com/Woolvayne/supoclip/pull/7))
+- **New:** Workschleife. Paste several video links and SupoClip works through them one after another with a CPU cooldown between renders, publishing each finished clip on its own schedule — so an overnight run does not melt the machine. ([#7](https://github.com/Woolvayne/supoclip/pull/7))
+
 ## 2026-11-21
 
 - **Improved:** The site footer now shows SupoClip's full operating company imprint, including its registered address and contact phone number. ([#547](https://github.com/FujiwaraChoki/supoclip/pull/547))

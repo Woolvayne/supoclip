@@ -79,6 +79,10 @@ async def send_verification_email(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if not user.emailVerified and getattr(config, "auto_confirm_email", False):
+        user.emailVerified = True
+        if hasattr(db, "commit"):
+            await db.commit()
     if user.emailVerified:
         return {"status": "ok"}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { ArrowUpRight, Info } from "lucide-react";
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Snippet } from "@/components/mcp-setup";
 import { AssistantIcon } from "@/components/assistant-icon";
 import { ASSISTANT_CONNECTORS, claudeCodeOAuthCommands } from "@/lib/assistant-connectors";
-import { getMcpUrl } from "@/lib/site";
+import { getMcpUrl, isSelfHosted } from "@/lib/site";
 
 const bold = (chunks: ReactNode) => <strong className="font-medium text-foreground">{chunks}</strong>;
 
@@ -19,7 +19,19 @@ const bold = (chunks: ReactNode) => <strong className="font-medium text-foregrou
  */
 export function AssistantConnect() {
   const t = useTranslations("settings.apiKeys.assistants");
-  const url = getMcpUrl();
+  const selfHosted = isSelfHosted();
+  const [liveOrigin, setLiveOrigin] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (selfHosted && typeof window !== "undefined" && window.location.origin) {
+      setLiveOrigin(window.location.origin);
+    }
+  }, [selfHosted]);
+
+  const url =
+    selfHosted && !process.env.NEXT_PUBLIC_MCP_URL?.trim() && liveOrigin
+      ? `${liveOrigin}/mcp`
+      : getMcpUrl();
 
   return (
     <section

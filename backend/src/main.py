@@ -9,11 +9,15 @@ This is the new main entry point with:
 """
 
 from contextlib import asynccontextmanager
+import copy
 import logging
+import re
 import time
 
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
@@ -108,12 +112,44 @@ def create_app(
 
     app = FastAPI(
         title="SupoClip API",
-        description="SupoClip backend with async job processing",
+        description="SupoClip REST API for AI Agents, automation workflows, and video clipping.",
         version="0.2.0",
         lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
     app.state.queue_adapter = queue_adapter
     app.state.config = runtime_config
+
+    def _custom_openapi() -> dict:
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(
+            title=app.title,
+            version=app.version,
+            description=app.description,
+            routes=app.routes,
+        )
+        components = schema.setdefault("components", {})
+        security_schemes = components.setdefault("securitySchemes", {})
+        security_schemes["BearerAuth"] = {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "APIKey",
+            "description": "SupoClip API key (`Authorization: Bearer sk_...`).",
+        }
+        security_schemes["ApiKeyAuth"] = {
+            "type": "apiKey",
+            "in": "header",
+            "name": "x-api-key",
+            "description": "SupoClip API key (`x-api-key: sk_...`).",
+        }
+        schema.setdefault("security", [{"BearerAuth": []}, {"ApiKeyAuth": []}])
+        app.openapi_schema = schema
+        return app.openapi_schema
+
+    app.openapi = _custom_openapi  # type: ignore[method-assign]
 
     app.add_middleware(
         CORSMiddleware,
@@ -123,6 +159,8 @@ def create_app(
         allow_headers=[
             "Content-Type",
             "Authorization",
+            "x-api-key",
+            "Mcp-Session-Id",
             "x-supoclip-user-id",
             "x-supoclip-team-id",
             "x-supoclip-ts",
@@ -131,7 +169,7 @@ def create_app(
             "user_id",
             "Idempotency-Key",
         ],
-        expose_headers=["x-trace-id"],
+        expose_headers=["x-trace-id", "Mcp-Session-Id"],
     )
 
     @app.middleware("http")
@@ -253,15 +291,42 @@ def create_app(
     app.include_router(mcp_oauth_consent_router)
 
     @app.get("/")
-    def read_root():
+    def read_root(request: Request):
         """Root endpoint."""
+        raw_prefix = (request.headers.get("x-forwarded-prefix") or "").split(",")[0].strip()
+        prefix = raw_prefix.rstrip("/") if re.fullmatch(r"/[A-Za-z0-9/_-]*", raw_prefix) else ""
         return {
             "name": "SupoClip API",
             "version": "0.2.0",
             "status": "running",
-            "docs": "/docs",
+            "docs": f"{prefix}/docs",
+            "openapi": f"{prefix}/openapi.json",
             "architecture": "job queue",
         }
+
+    @app.get("/openapi.json", include_in_schema=False)
+    def read_openapi(request: Request):
+        """OpenAPI 3.1 schema with reverse-proxy server URL detection for AI Agents."""
+        schema = copy.deepcopy(app.openapi())
+        raw_prefix = (request.headers.get("x-forwarded-prefix") or "").split(",")[0].strip()
+        prefix = raw_prefix.rstrip("/") if re.fullmatch(r"/[A-Za-z0-9/_-]*", raw_prefix) else ""
+        raw_proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip().lower()
+        proto = raw_proto if raw_proto in {"http", "https"} else "https"
+        raw_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+        if raw_host and re.fullmatch(r"[A-Za-z0-9.:-]+", raw_host):
+            server_url = f"{proto}://{raw_host}{prefix}"
+            schema["servers"] = [{"url": server_url}]
+        elif prefix:
+            schema["servers"] = [{"url": prefix}]
+        return JSONResponse(schema)
+
+    @app.get("/docs", include_in_schema=False)
+    def swagger_ui_html():
+        return get_swagger_ui_html(openapi_url="openapi.json", title="SupoClip API - Docs")
+
+    @app.get("/redoc", include_in_schema=False)
+    def redoc_html():
+        return get_redoc_html(openapi_url="openapi.json", title="SupoClip API - ReDoc")
 
     @app.get("/health")
     async def health_check():

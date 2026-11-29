@@ -110,3 +110,19 @@ it("keeps password checks and email changes off the public auth routes, but not 
   await expect(auth.api.verifyPassword({ body: { password: "test-password-123" }, headers: new Headers({ cookie }) }))
     .resolves.toEqual({ status: true });
 });
+
+it("auto-confirms newly registered accounts when SELF_HOST or AUTO_CONFIRM_EMAIL is enabled", async () => {
+  vi.stubEnv("SELF_HOST", "true");
+  try {
+    const signup = await auth.api.signUpEmail({
+      body: {
+        name: "Self Host Admin",
+        email: "selfhost-autoconfirm@example.com",
+        password: "test-password-123",
+      },
+    });
+    expect(signup.user.emailVerified).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

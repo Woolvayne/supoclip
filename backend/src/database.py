@@ -162,6 +162,20 @@ async def init_db():
                     {"version": version},
                 )
 
+        from .config import get_config
+
+        if getattr(get_config(), "auto_confirm_email", False):
+            await conn.execute(
+                text(
+                    """
+                    UPDATE users
+                    SET "emailVerified" = TRUE,
+                        "updatedAt" = CURRENT_TIMESTAMP
+                    WHERE "emailVerified" IS DISTINCT FROM TRUE
+                    """
+                )
+            )
+
 
 # Close database connections
 async def close_db():

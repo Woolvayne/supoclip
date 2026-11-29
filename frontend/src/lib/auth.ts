@@ -10,6 +10,24 @@ const disableSignUp = ["1", "true", "yes"].includes(
   (process.env.DISABLE_SIGN_UP ?? "").toLowerCase()
 );
 
+export function isEmailAutoConfirmEnabled(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  const explicit = (
+    env.AUTO_CONFIRM_EMAIL ??
+    env.NEXT_PUBLIC_AUTO_CONFIRM_EMAIL ??
+    ""
+  )
+    .trim()
+    .toLowerCase();
+  if (["1", "true", "yes", "on"].includes(explicit)) return true;
+  if (["0", "false", "no", "off"].includes(explicit)) return false;
+  return (
+    (env.SELF_HOST ?? "").trim().toLowerCase() === "true" ||
+    (env.NEXT_PUBLIC_SELF_HOST ?? "").trim().toLowerCase() === "true"
+  );
+}
+
 async function sendPasswordResetEmail(userId: string, url: string) {
   const response = await fetchBackend("/account/password-reset-email", {
     method: "POST",
@@ -38,6 +56,40 @@ export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (user) => {
+          if (isEmailAutoConfirmEnabled()) {
+            return {
+              data: {
+                ...user,
+                emailVerified: true,
+              },
+            };
+          }
+        },
+      },
+    },
+    session: {
+      create: {
+        after: async (session) => {
+          if (!isEmailAutoConfirmEnabled() || !session?.userId) return;
+          const userDelegate = (prisma as unknown as {
+            user?: { updateMany?: (args: unknown) => Promise<unknown> };
+          })?.user;
+          if (typeof userDelegate?.updateMany === "function") {
+            await userDelegate
+              .updateMany({
+                where: { id: session.userId, emailVerified: false },
+                data: { emailVerified: true },
+              })
+              .catch(() => undefined);
+          }
+        },
+      },
+    },
+  },
   user: {
     deleteUser: {
       enabled: true,

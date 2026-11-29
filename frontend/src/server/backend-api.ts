@@ -18,12 +18,30 @@ export const DEFAULT_FORWARDED_HEADERS = [
 ] as const;
 
 export function getBackendApiBaseUrl() {
-  const apiUrl =
-    process.env.BACKEND_INTERNAL_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8000";
+  const candidates = [
+    process.env.BACKEND_INTERNAL_URL,
+    process.env.BACKEND_API_URL,
+    process.env.NEXT_PUBLIC_API_URL,
+  ];
+  for (const candidate of candidates) {
+    const trimmed = candidate?.trim();
+    if (trimmed && /^https?:\/\//i.test(trimmed)) {
+      return trimmed.replace(/\/$/, "");
+    }
+  }
+  return "http://127.0.0.1:8000";
+}
 
-  return apiUrl.replace(/\/$/, "");
+export function extractApiKeyHeaders(request: Request): Record<string, string> | null {
+  const authorization = request.headers.get("authorization")?.trim();
+  if (authorization && /^bearer\s+sk_/i.test(authorization)) {
+    return { Authorization: authorization };
+  }
+  const apiKey = request.headers.get("x-api-key")?.trim();
+  if (apiKey && apiKey.startsWith("sk_")) {
+    return { "x-api-key": apiKey };
+  }
+  return null;
 }
 
 export function buildBackendUrl(path: string) {

@@ -10,16 +10,33 @@ export const SOURCE_LICENSE_URL = `${GITHUB_URL}/blob/main/LICENSE`;
 export const DISCORD_COMMUNITY_URL = "https://discord.gg/Sz9ZD5REXg";
 /** The hosted MCP server's Streamable HTTP endpoint (legacy SSE clients use `/sse`). */
 export const HOSTED_MCP_URL = "https://mcp.supoclip.com/mcp";
+export const HOSTED_API_URL = "https://api.supoclip.com";
 
-/** MCP endpoint shown in setup snippets; self-hosters set NEXT_PUBLIC_MCP_URL. */
+export function isSelfHosted() {
+  return (process.env.NEXT_PUBLIC_SELF_HOST ?? "").trim().toLowerCase() === "true";
+}
+
+export function getPublicApiBaseUrl() {
+  if (isSelfHosted()) {
+    return `${getSiteUrl()}/api/v1`;
+  }
+  return HOSTED_API_URL;
+}
+
+/** MCP endpoint shown in setup snippets; self-hosters default to <site>/mcp or NEXT_PUBLIC_MCP_URL. */
 export function getMcpUrl() {
   const value = process.env.NEXT_PUBLIC_MCP_URL?.trim();
-  if (!value) return HOSTED_MCP_URL;
-  try {
-    return new URL(value).toString().replace(/\/$/, "");
-  } catch {
-    return HOSTED_MCP_URL;
+  if (value) {
+    try {
+      return new URL(value).toString().replace(/\/$/, "");
+    } catch {
+      // fall through
+    }
   }
+  if (isSelfHosted()) {
+    return `${getSiteUrl()}/mcp`;
+  }
+  return HOSTED_MCP_URL;
 }
 export const APP_STORE_ID = "6784760040";
 export const APP_STORE_URL = `https://apps.apple.com/us/app/supoclip/id${APP_STORE_ID}`;

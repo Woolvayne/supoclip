@@ -11,6 +11,7 @@ Add a line here when a pull request changes something a user can see. Use **New*
 
 ## 2026-11-22
 
+- **New:** Fixed posting times. In a workflow, switch scheduled publishing from "every 2 hours" to "fixed clock times" and add the slots you want — 19:00, then 20:00, then 21:00 — and SupoClip posts the clips at exactly those times in the workflow's timezone, rolling into the next day when it runs out of slots. ([#10](https://github.com/Woolvayne/supoclip/pull/10))
 - **Fixed:** Publishing to Buffer shows the caption you wrote instead of a block of JSON. Caption drafts that come back as the model's raw JSON object are now read properly — with stray code fences, trailing commas, single quotes or a cut-off answer — and never end up in the post description, title or hashtags. ([#9](https://github.com/Woolvayne/supoclip/pull/9))
 - **Improved:** The source credit in the video is bigger and names the platform before the creator, for example "Credit: YouTube · Kanalname", so viewers can see where the clip came from at a glance. Custom credit text stays exactly as typed, and uploads keep the plain "Credit: Kanalname". ([#9](https://github.com/Woolvayne/supoclip/pull/9))
 - **Fixed:** Buffer publishing works again: a post is only reported as published once Buffer confirms it was sent, a rejected post shows Buffer's own error instead of a false success, and clips keep their public video link long enough for Buffer to fetch them, including posts scheduled hours ahead. ([#7](https://github.com/Woolvayne/supoclip/pull/7))

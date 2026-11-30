@@ -108,6 +108,22 @@ for candidate_env in "${APP_DIR}/backend/.env" "${APP_DIR}/run_supervisor.sh"; d
   fi
 done
 
+# Groq-Key: die Transkription laeuft ueber Groq, also einen bereits hinterlegten
+# Key uebernehmen, statt ihn erneut eintragen zu muessen. Groq-Keys beginnen
+# immer mit "gsk_", egal unter welchem Variablennamen sie gespeichert wurden.
+GROQ_KEY="${GROQ_KEY:-${GROQ_API_KEY:-}}"
+if [[ -z "${GROQ_KEY:-}" ]]; then
+  for candidate_env in "${SECRETS_FILE}" "${SECRETS_BACKUP}" "${APP_DIR}/backend/.env" "${APP_DIR}/.env" "${APP_DIR}/run_supervisor.sh"; do
+    [[ -f "${candidate_env}" ]] || continue
+    RESCUED_GROQ="$(grep -Eo 'gsk_[A-Za-z0-9_-]{20,}' "${candidate_env}" 2>/dev/null | head -n1 || true)"
+    if [[ -n "${RESCUED_GROQ}" ]]; then
+      GROQ_KEY="${RESCUED_GROQ}"
+      echo "==> Vorhandenen Groq-Key aus ${candidate_env} uebernommen (Transkription)."
+      break
+    fi
+  done
+fi
+
 DETECTED_IP="$(curl -fsSL --max-time 5 https://api.ipify.org 2>/dev/null || curl -fsSL --max-time 5 https://ifconfig.me 2>/dev/null || echo "${PUBLIC_IP:-127.0.0.1}")"
 DETECTED_IP="$(echo "${DETECTED_IP}" | tr -d '[:space:]')"
 if [[ "${DETECTED_IP}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -143,6 +159,7 @@ BACK_SEC="${BACK_SEC}"
 MCP_SEC="${MCP_SEC}"
 ENC_SEC="${ENC_SEC}"
 OPENROUTER_KEY="${OPENROUTER_KEY}"
+GROQ_KEY="${GROQ_KEY:-}"
 FX_MODE="${FX_MODE}"
 EOF
 chmod 600 "${SECRETS_FILE}"
@@ -656,7 +673,19 @@ export FX_RUNTIME="${FX_MODE:-off}"
 export FX_DENO_BIN=/usr/local/bin/deno
 export FX_LIBRARY_DIR=/opt/supoclip/backend/fx_library
 
-export TRANSCRIPTION_PROVIDER=whisper
+# Groq's hosted Whisper is the default transcriber: the free plan covers 8 h of
+# audio per day, and long sources are chunked under the 25 MB upload cap. Without
+# a GROQ_API_KEY the provider falls back to the local Whisper model below.
+if [[ -n "${GROQ_KEY:-}" ]]; then
+  # Ein vorhandener Groq-Key gewinnt: die Transkription laeuft dann in der Cloud
+  # statt minutenlang lokal, auch wenn eine alte Zuweisung noch "whisper" sagt.
+  export TRANSCRIPTION_PROVIDER=groq
+else
+  export TRANSCRIPTION_PROVIDER="${TRANSCRIPTION_PROVIDER:-whisper}"
+fi
+export TRANSCRIPTION_FALLBACK_PROVIDER="${TRANSCRIPTION_FALLBACK_PROVIDER:-whisper}"
+export GROQ_API_KEY="${GROQ_KEY:-${GROQ_API_KEY:-}}"
+export GROQ_TRANSCRIPTION_MODEL="${GROQ_TRANSCRIPTION_MODEL:-whisper-large-v3-turbo}"
 export WHISPER_MODEL_SIZE=base
 export TRANSCRIPTION_LANGUAGE=
 

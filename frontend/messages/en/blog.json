@@ -389,7 +389,7 @@
     "requirements": {
       "heading": "Requirements",
       "li1": "<strong>Docker</strong> with Compose v2 (<code>docker compose</code>) or the standalone <code>docker-compose</code>, plus Git.",
-      "li2": "<strong>A transcription source</strong>, set with <code>TRANSCRIPTION_PROVIDER</code>: <code>assemblyai</code> (default, needs <code>ASSEMBLY_AI_API_KEY</code>), <code>whisper</code> (local, no key), or <code>youtube_captions</code> (YouTube links only).",
+      "li2": "<strong>A transcription source</strong>, set with <code>TRANSCRIPTION_PROVIDER</code>: <code>groq</code> (default, free tier with word-level timings, needs <code>GROQ_API_KEY</code>), <code>whisper</code> (local, no key), <code>assemblyai</code> (needs <code>ASSEMBLY_AI_API_KEY</code>), or <code>youtube_captions</code> (YouTube links only).",
       "li3": "<strong>An LLM for clip selection</strong>, set with <code>LLM=provider:model</code>: OpenAI, Google, Anthropic, OpenRouter (each needs its API key), or a local <code>ollama:</code> model.",
       "li4": "<strong>Optional:</strong> <code>PEXELS_API_KEY</code> for B-roll overlays.",
       "note": "The first image build downloads Python and Node dependencies. The <quickstart>quick start</quickstart> estimates 5–10 minutes; it varies with your connection and CPU."

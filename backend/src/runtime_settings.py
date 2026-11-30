@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 RUNTIME_SETTING_KEYS: tuple[str, ...] = (
     "ASSEMBLY_AI_API_KEY",
+    "GROQ_API_KEY",
     "LLM",
     "OPENAI_API_KEY",
     "OPENROUTER_API_KEY",
@@ -28,6 +29,7 @@ RUNTIME_SETTING_KEYS: tuple[str, ...] = (
 
 PROCESS_ENV_SETTING_KEYS = frozenset(
     {
+        "GROQ_API_KEY",
         "OPENAI_API_KEY",
         "OPENROUTER_API_KEY",
         "GOOGLE_API_KEY",

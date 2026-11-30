@@ -130,7 +130,22 @@ class VideoUtilsDiarizationTests(unittest.TestCase):
                 )
             ],
         )
+        assemblyai_config = SimpleNamespace(
+            transcription_provider="assemblyai",
+            transcription_fallback_provider="none",
+            transcription_language="",
+            assembly_ai_api_key="aai-key",
+            assembly_ai_speech_model="",
+            assembly_ai_request_timeout_seconds=60,
+            assembly_ai_http_timeout_seconds=900,
+            whisper_model="base",
+        )
         with patch(
+            "src.media.transcription.get_config", return_value=assemblyai_config
+        ), patch(
+            "src.media.transcription._prepare_audio_for_transcription",
+            side_effect=lambda path: path,
+        ), patch(
             "src.media.transcription._submit_and_wait_for_assemblyai_transcript",
             return_value=transcript,
         ):

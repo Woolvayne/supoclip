@@ -119,6 +119,34 @@ BACKEND_CPU_ONLY=true
 
 Then run `docker compose up -d --build backend worker`. Changing
 `TRANSCRIPTION_PROVIDER` alone does not change the installed Torch variant.
+
+### Transcription provider
+
+The default is `TRANSCRIPTION_PROVIDER=groq`, which sends a 32 kbit/s mono
+audio track to Groq's hosted Whisper. The free plan covers 8 hours of audio per
+day without a credit card; long sources are split into 30-minute chunks so each
+upload stays under the 25 MB cap, and the word timings are stitched back onto
+the full timeline. Create a key at <https://console.groq.com/keys> and set
+`GROQ_API_KEY` (or paste it under Admin -> Runtime settings).
+
+```env
+TRANSCRIPTION_PROVIDER=groq
+TRANSCRIPTION_FALLBACK_PROVIDER=whisper
+GROQ_API_KEY=gsk_...
+```
+
+An existing Groq key does not have to be copied: SupoClip reads `GROQ_API_KEY`
+first, then `GROQ_KEY`, `GROQ_API_TOKEN` and `GROQ_TOKEN`, then
+`OPENAI_API_KEY` when `OPENAI_BASE_URL` points at Groq, and finally the value
+stored in Admin -> Runtime settings. The self-host script also recovers a
+`gsk_...` key from `.secrets.env`, `backend/.env` or `run_supervisor.sh`, so a
+previous entry keeps working. Startup logs one line with the active provider,
+fallback and whether a Groq key was found.
+
+`TRANSCRIPTION_FALLBACK_PROVIDER` decides what happens when Groq runs out of
+quota or returns an error: `whisper` (default) transcribes locally, `assemblyai`
+uses your AssemblyAI credits, and `none` fails the task instead. AssemblyAI and
+local Whisper are still available by name.
 `BACKEND_CPU_ONLY` avoids NVIDIA downloads. It does not enable Apple GPU
 acceleration. GPU deployments should retain `BACKEND_CPU_ONLY=false` and their
 existing GPU runtime configuration. Local Python users can select

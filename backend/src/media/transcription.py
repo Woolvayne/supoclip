@@ -4,6 +4,7 @@ from typing import Any
 from typing import Dict
 from typing import List
 from typing import Optional
+from typing import Tuple
 from pathlib import Path
 import assemblyai as aai
 from ..config import get_config
@@ -75,6 +76,345 @@ def _prepare_audio_for_transcription(video_path: Path) -> Path:
         audio_path.stat().st_size / (1024 * 1024),
     )
     return audio_path
+
+
+GROQ_TRANSCRIPTION_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+GROQ_AUDIO_SAMPLE_RATE = 16000
+GROQ_AUDIO_BITRATE = "32k"
+
+
+def _prepare_groq_audio(video_path: Path) -> Path:
+    """Extract a tiny mono MP3 that fits Groq's 25 MB free-tier upload cap."""
+    audio_path = video_path.with_name(f"{video_path.stem}.groq.mp3")
+    if audio_path.exists() and audio_path.stat().st_size > 0:
+        return audio_path
+
+    audio_stream = select_audio_stream_index(video_path)
+    command = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(video_path),
+        *(["-map", f"0:a:{audio_stream}"] if audio_stream is not None else []),
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        str(GROQ_AUDIO_SAMPLE_RATE),
+        "-b:a",
+        GROQ_AUDIO_BITRATE,
+        str(audio_path),
+    ]
+    try:
+        result = run_ffmpeg_command(command, timeout=900)
+    except FileNotFoundError:
+        logger.warning(
+            "ffmpeg is not available; falling back to the standard transcription audio"
+        )
+        return _prepare_audio_for_transcription(video_path)
+
+    if result.returncode != 0 or not audio_path.exists() or audio_path.stat().st_size == 0:
+        logger.warning(
+            "Failed to extract Groq transcription audio with ffmpeg; using the standard audio"
+        )
+        return _prepare_audio_for_transcription(video_path)
+
+    logger.info(
+        "Prepared Groq transcription audio: %s (%.2f MB)",
+        audio_path,
+        audio_path.stat().st_size / (1024 * 1024),
+    )
+    return audio_path
+
+
+def remove_transcription_audio_sidecars(video_path: Path) -> List[Path]:
+    """Delete cached transcription audio for a source (both provider variants)."""
+    candidates = [
+        video_path.with_name(f"{video_path.stem}.transcription.mp3"),
+        video_path.with_name(f"{video_path.stem}.groq.mp3"),
+    ]
+    candidates.extend(video_path.parent.glob(f"{video_path.stem}.groq.part*.mp3"))
+
+    removed: List[Path] = []
+    for candidate in candidates:
+        try:
+            if candidate.exists():
+                candidate.unlink()
+                removed.append(candidate)
+        except OSError:
+            continue
+    return removed
+
+
+def _probe_audio_duration_seconds(audio_path: Path) -> float:
+    """Duration of an audio file in seconds; 0.0 when ffprobe cannot tell."""
+    command = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(audio_path),
+    ]
+    try:
+        result = run_ffmpeg_command(command, timeout=120)
+    except FileNotFoundError:
+        return 0.0
+    if result.returncode != 0:
+        return 0.0
+    for line in reversed((result.stdout or "").strip().splitlines()):
+        try:
+            value = float(line.strip())
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return 0.0
+
+
+def _plan_groq_chunks(
+    total_bytes: int,
+    duration_seconds: float,
+    chunk_seconds: int,
+    max_bytes: int = GROQ_TRANSCRIPTION_MAX_UPLOAD_BYTES,
+) -> List[Tuple[int, int]]:
+    """Return ``(offset_seconds, length_seconds)`` pairs that fit one upload.
+
+    The upload ceiling is the binding free-tier limit, so a chunk window is
+    shrunk until the estimated size fits. Durations are whole seconds because
+    they double as ffmpeg ``-ss``/``-t`` arguments.
+    """
+    if duration_seconds <= 0:
+        return [(0, int(chunk_seconds))]
+    if total_bytes <= max_bytes and duration_seconds <= chunk_seconds:
+        return [(0, int(round(duration_seconds)))]
+
+    bytes_per_second = total_bytes / duration_seconds
+    window = float(chunk_seconds)
+    while window > 60 and bytes_per_second * window > max_bytes:
+        window = max(60.0, window / 2)
+
+    plan: List[Tuple[int, int]] = []
+    offset = 0.0
+    while offset < duration_seconds - 0.5:
+        length = min(window, duration_seconds - offset)
+        plan.append((int(round(offset)), int(round(length))))
+        offset += length
+    return plan
+
+
+def _split_groq_audio(
+    audio_path: Path, plan: List[Tuple[int, int]]
+) -> List[Tuple[Path, int]]:
+    """Cut the audio into ``plan`` windows; returns ``(path, offset_seconds)``."""
+    if len(plan) == 1 and plan[0][0] == 0:
+        return [(audio_path, 0)]
+
+    chunks: List[Tuple[Path, int]] = []
+    for index, (offset, length) in enumerate(plan):
+        chunk_path = audio_path.with_name(f"{audio_path.stem}.part{index:03d}.mp3")
+        command = [
+            "ffmpeg",
+            "-y",
+            "-ss",
+            str(offset),
+            "-t",
+            str(length),
+            "-i",
+            str(audio_path),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            str(GROQ_AUDIO_SAMPLE_RATE),
+            "-b:a",
+            GROQ_AUDIO_BITRATE,
+            str(chunk_path),
+        ]
+        result = run_ffmpeg_command(command, timeout=900)
+        if result.returncode != 0 or not chunk_path.exists() or chunk_path.stat().st_size == 0:
+            raise RuntimeError(
+                f"Failed to split audio for Groq at offset {offset}s"
+            )
+        chunks.append((chunk_path, offset))
+    return chunks
+
+
+def _seconds_to_float(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _normalise_groq_word(word: Dict[str, Any], offset_seconds: int) -> Dict[str, Any]:
+    """Shift a Groq word into the full-audio timeline (seconds stay seconds)."""
+    return {
+        "word": str(word.get("word") or word.get("text") or ""),
+        "start": _seconds_to_float(word.get("start")) + offset_seconds,
+        "end": _seconds_to_float(word.get("end")) + offset_seconds,
+        "probability": _seconds_to_float(word.get("probability") or 1.0),
+    }
+
+
+def _groq_payloads_to_whisper_result(
+    payloads: List[Tuple[Dict[str, Any], int]],
+) -> Dict[str, Any]:
+    """Merge chunk responses into one Whisper-shaped result with real timings.
+
+    Each chunk reports timings relative to its own start, so the chunk offset is
+    added before the segments are used for captions or analysis.
+    """
+    segments: List[Dict[str, Any]] = []
+    texts: List[str] = []
+    language: Optional[str] = None
+
+    for payload, offset in payloads:
+        if not language:
+            detected = payload.get("language")
+            language = detected if isinstance(detected, str) else None
+
+        chunk_words = [
+            _normalise_groq_word(word, offset)
+            for word in payload.get("words") or []
+            if isinstance(word, dict)
+        ]
+        chunk_segments = [seg for seg in payload.get("segments") or [] if isinstance(seg, dict)]
+
+        if not chunk_segments:
+            if chunk_words:
+                segments.append(
+                    {
+                        "start": chunk_words[0]["start"],
+                        "end": chunk_words[-1]["end"],
+                        "text": str(payload.get("text") or "").strip(),
+                        "words": chunk_words,
+                    }
+                )
+        else:
+            for segment in chunk_segments:
+                start = _seconds_to_float(segment.get("start")) + offset
+                end = _seconds_to_float(segment.get("end")) + offset
+                segment_words = [
+                    _normalise_groq_word(word, offset)
+                    for word in segment.get("words") or []
+                    if isinstance(word, dict)
+                ]
+                if not segment_words and chunk_words:
+                    segment_words = [
+                        word for word in chunk_words if start <= word["start"] < end
+                    ]
+                segments.append(
+                    {
+                        "start": start,
+                        "end": end,
+                        "text": str(segment.get("text") or "").strip(),
+                        "words": segment_words,
+                    }
+                )
+
+        text = str(payload.get("text") or "").strip()
+        if text:
+            texts.append(text)
+
+    return {
+        "text": " ".join(texts).strip(),
+        "language": language,
+        "segments": segments,
+    }
+
+
+def _groq_retry_wait_seconds(response, attempt: int, max_wait: float) -> float:
+    """Honour ``Retry-After`` when Groq sends one, then fall back to backoff."""
+    header = ""
+    try:
+        header = (response.headers.get("retry-after") or "").strip()
+    except AttributeError:
+        header = ""
+    if header:
+        try:
+            return max(0.0, min(float(header), max_wait))
+        except (TypeError, ValueError):
+            pass
+    return min(float(2**attempt), max_wait)
+
+
+def _request_groq_transcript(chunk_path: Path, runtime_config) -> Dict[str, Any]:
+    """Upload one chunk to Groq's OpenAI-compatible transcription endpoint."""
+    url = f"{runtime_config.groq_transcription_base_url}/audio/transcriptions"
+    headers = {"Authorization": f"Bearer {runtime_config.groq_api_key}"}
+    language = (runtime_config.transcription_language or "").split("_", 1)[0]
+    data: List[Tuple[str, str]] = [
+        ("model", runtime_config.groq_transcription_model),
+        ("response_format", "verbose_json"),
+        ("temperature", "0"),
+        ("timestamp_granularities[]", "word"),
+        ("timestamp_granularities[]", "segment"),
+    ]
+    if language:
+        data.append(("language", language))
+
+    attempts = max(1, int(getattr(runtime_config, "groq_transcription_max_attempts", 4)))
+    max_wait = float(getattr(runtime_config, "groq_transcription_max_retry_wait_seconds", 60))
+    timeout = float(getattr(runtime_config, "groq_transcription_timeout_seconds", 300))
+
+    for attempt in range(1, attempts + 1):
+        try:
+            with open(chunk_path, "rb") as handle:
+                response = httpx.post(
+                    url,
+                    headers=headers,
+                    data=data,
+                    files={"file": (chunk_path.name, handle, "audio/mpeg")},
+                    timeout=timeout,
+                )
+        except httpx.TransportError as error:
+            if attempt == attempts:
+                raise RuntimeError(
+                    f"Groq transcription upload failed after {attempts} attempts: {error}"
+                ) from None
+            wait = min(float(2**attempt), max_wait)
+            logger.warning(
+                "Groq transcription upload failed (%s); retrying in %.0fs (%d/%d)",
+                error,
+                wait,
+                attempt,
+                attempts,
+            )
+            time.sleep(wait)
+            continue
+
+        if response.status_code == 200:
+            try:
+                return response.json()
+            except ValueError:
+                raise RuntimeError("Groq returned a malformed transcription response") from None
+
+        if response.status_code in {408, 409, 425, 429, 500, 502, 503, 504}:
+            if attempt == attempts:
+                raise RuntimeError(
+                    f"Groq transcription unavailable (HTTP {response.status_code}) "
+                    f"after {attempts} attempts"
+                )
+            wait = _groq_retry_wait_seconds(response, attempt, max_wait)
+            logger.warning(
+                "Groq transcription unavailable (HTTP %s); retrying in %.0fs (%d/%d)",
+                response.status_code,
+                wait,
+                attempt,
+                attempts,
+            )
+            time.sleep(wait)
+            continue
+
+        body = (getattr(response, "text", "") or "")[:300]
+        raise RuntimeError(
+            f"Groq rejected the transcription request (HTTP {response.status_code}): {body}"
+        )
+
+    raise RuntimeError("Groq transcription failed without a response")
 
 
 def _submit_and_wait_for_assemblyai_transcript(
@@ -334,6 +674,39 @@ def get_video_transcript(
     runtime_config = get_config()
     provider = runtime_config.transcription_provider
 
+    try:
+        return _run_transcription_provider(
+            provider, video_path, speech_model, source_url, runtime_config
+        )
+    except ValueError:
+        # Configuration errors (for example a missing source URL) must surface
+        # immediately instead of silently switching providers.
+        raise
+    except Exception as error:
+        fallback = _resolve_transcription_fallback(provider, runtime_config)
+        if not fallback:
+            raise
+        logger.warning(
+            "%s transcription failed (%s); falling back to %s",
+            provider,
+            error,
+            fallback,
+        )
+        return _run_transcription_provider(
+            fallback, video_path, speech_model, source_url, runtime_config
+        )
+
+
+def _run_transcription_provider(
+    provider: str,
+    video_path: Path,
+    speech_model: str,
+    source_url: Optional[str],
+    runtime_config,
+) -> str:
+    """Run one transcription provider by name."""
+    if provider == "groq":
+        return _get_transcript_with_groq(video_path, runtime_config)
     if provider == "whisper":
         return _get_transcript_with_whisper(video_path, runtime_config)
     if provider == "youtube_captions":
@@ -344,6 +717,117 @@ def get_video_transcript(
             )
         return _get_transcript_with_youtube_captions(source_url)
     return _get_transcript_with_assemblyai(video_path, speech_model, runtime_config)
+
+
+def _resolve_transcription_fallback(provider: str, runtime_config) -> Optional[str]:
+    """Backup provider for a failed primary attempt, or None when unusable."""
+    configured = getattr(runtime_config, "transcription_fallback_provider", "whisper")
+    if configured in (None, "", "none"):
+        return None
+
+    candidates = [configured]
+    if configured == "whisper":
+        candidates.append("assemblyai")
+    elif configured == "assemblyai":
+        candidates.append("whisper")
+
+    for candidate in candidates:
+        if candidate == provider:
+            continue
+        if candidate == "whisper":
+            if _WHISPER_AVAILABLE:
+                return "whisper"
+            logger.warning(
+                "Whisper is the configured fallback but the package is not installed"
+            )
+            continue
+        if candidate == "assemblyai":
+            if getattr(runtime_config, "assembly_ai_api_key", None):
+                return "assemblyai"
+            logger.warning(
+                "AssemblyAI is the configured fallback but ASSEMBLY_AI_API_KEY is empty"
+            )
+            continue
+        if candidate == "groq":
+            if getattr(runtime_config, "groq_api_key", None):
+                return "groq"
+            logger.warning("Groq is the configured fallback but GROQ_API_KEY is empty")
+            continue
+    return None
+
+
+def _get_transcript_with_groq(video_path: Path, runtime_config) -> str:
+    """Transcribe with Groq's hosted Whisper, chunked under the upload cap.
+
+    Groq returns word-level timings, so the merged result feeds the same
+    transcript cache and caption pipeline the local Whisper provider uses.
+    """
+    if not getattr(runtime_config, "groq_api_key", None):
+        raise RuntimeError(
+            "GROQ_API_KEY is not configured (required when TRANSCRIPTION_PROVIDER=groq)"
+        )
+
+    model = runtime_config.groq_transcription_model
+    chunk_seconds = int(getattr(runtime_config, "groq_transcription_chunk_seconds", 1800))
+    logger.info("Starting Groq transcription with model: %s", model)
+
+    audio_path = _prepare_groq_audio(video_path)
+    duration_seconds = _probe_audio_duration_seconds(audio_path)
+    total_bytes = audio_path.stat().st_size
+    if total_bytes > GROQ_TRANSCRIPTION_MAX_UPLOAD_BYTES and duration_seconds <= 0:
+        raise RuntimeError(
+            "Groq needs the audio duration to split a file over 25 MB, but ffprobe "
+            "did not return one"
+        )
+
+    plan = _plan_groq_chunks(total_bytes, duration_seconds, chunk_seconds)
+    logger.info(
+        "Groq transcription plan: %d chunk(s) from %.2f MB of audio",
+        len(plan),
+        total_bytes / (1024 * 1024),
+    )
+
+    created_chunks: List[Path] = []
+    started = time.monotonic()
+    try:
+        chunks = _split_groq_audio(audio_path, plan)
+        created_chunks = [path for path, _ in chunks if path != audio_path]
+        payloads: List[Tuple[Dict[str, Any], int]] = []
+        for index, (chunk_path, offset) in enumerate(chunks, start=1):
+            chunk_started = time.monotonic()
+            payload = _request_groq_transcript(chunk_path, runtime_config)
+            word_count = len(payload.get("words") or [])
+            logger.info(
+                "Groq chunk %d/%d transcribed in %.1fs (%.2f MB, %d words)",
+                index,
+                len(chunks),
+                time.monotonic() - chunk_started,
+                chunk_path.stat().st_size / (1024 * 1024),
+                word_count,
+            )
+            payloads.append((payload, offset))
+    finally:
+        for chunk_path in created_chunks:
+            try:
+                chunk_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    merged = _groq_payloads_to_whisper_result(payloads)
+    if not merged["segments"]:
+        raise RuntimeError("Groq returned no transcript segments")
+
+    formatted_lines = format_transcript_for_analysis(merged)
+    cache_transcript_data(video_path, merged)
+
+    result = "\n".join(formatted_lines)
+    logger.info(
+        "Groq transcript formatted: %d segments, %d chars in %.1fs",
+        len(formatted_lines),
+        len(result),
+        time.monotonic() - started,
+    )
+    return result
 
 
 def _get_transcript_with_assemblyai(

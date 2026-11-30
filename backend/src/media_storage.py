@@ -673,7 +673,9 @@ class MediaStorage:
             path.unlink(missing_ok=True)
             for suffix in SIDECARS:
                 path.with_suffix(suffix).unlink(missing_ok=True)
-            path.with_name(f"{path.stem}.transcription.mp3").unlink(missing_ok=True)
+            from .media.transcription import remove_transcription_audio_sidecars
+
+            remove_transcription_audio_sidecars(path)
             path.with_name(f".{path.name}.s3ref").unlink(missing_ok=True)
             path.with_name(f".{path.name}.persist.lock").unlink(missing_ok=True)
             path.with_name(f".{path.name}.metadata-pending").unlink(missing_ok=True)

@@ -389,7 +389,7 @@
     "requirements": {
       "heading": "Voraussetzungen",
       "li1": "<strong>Docker</strong> mit Compose v2 (<code>docker compose</code>) oder dem eigenständigen <code>docker-compose</code>, plus Git.",
-      "li2": "<strong>Eine Transkriptionsquelle</strong>, gesetzt mit <code>TRANSCRIPTION_PROVIDER</code>: <code>assemblyai</code> (Standard, braucht <code>ASSEMBLY_AI_API_KEY</code>), <code>whisper</code> (lokal, kein Schlüssel) oder <code>youtube_captions</code> (nur YouTube-Links).",
+      "li2": "<strong>Eine Transkriptionsquelle</strong>, gesetzt mit <code>TRANSCRIPTION_PROVIDER</code>: <code>groq</code> (Standard, kostenloses Kontingent mit Wort-Zeitstempeln, braucht <code>GROQ_API_KEY</code>), <code>whisper</code> (lokal, kein Schlüssel), <code>assemblyai</code> (braucht <code>ASSEMBLY_AI_API_KEY</code>) oder <code>youtube_captions</code> (nur YouTube-Links).",
       "li3": "<strong>Ein LLM für die Clip-Auswahl</strong>, gesetzt mit <code>LLM=provider:model</code>: OpenAI, Google, Anthropic, OpenRouter (jeder braucht seinen API-Schlüssel) oder ein lokales <code>ollama:</code>-Modell.",
       "li4": "<strong>Optional:</strong> <code>PEXELS_API_KEY</code> für B-Roll-Einblendungen.",
       "note": "Der erste Image-Build lädt Python- und Node-Abhängigkeiten. Der <quickstart>Schnellstart</quickstart> schätzt 5–10 Minuten; es hängt von Verbindung und CPU ab."

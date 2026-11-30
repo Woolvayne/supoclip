@@ -27,6 +27,11 @@ SETTING_METADATA = {
         "description": "Used for video transcription.",
         "input_type": "password",
     },
+    "GROQ_API_KEY": {
+        "label": "Groq API key",
+        "description": "Used for the default Groq transcription (free plan, 8 h audio/day).",
+        "input_type": "password",
+    },
     "LLM": {
         "label": "LLM model",
         "description": "Provider and model, for example openai:gpt-5.2.",

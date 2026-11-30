@@ -364,9 +364,9 @@ class TaskService(ClipEditingMixin):
         # (e.g. "<stem>.transcription.mp3") next to the source file.
         try:
             MediaStorage().save_source_metadata(video_path)
-            sidecar = video_path.with_name(f"{video_path.stem}.transcription.mp3")
-            if sidecar.exists():
-                sidecar.unlink()
+            from ..media.transcription import remove_transcription_audio_sidecars
+
+            for sidecar in remove_transcription_audio_sidecars(video_path):
                 logger.info("Removed transcription audio sidecar: %s", sidecar.name)
         except Exception as e:
             logger.warning("Failed to remove transcription sidecar: %s", e)

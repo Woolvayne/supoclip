@@ -1,10 +1,8 @@
 "use client";
 
-import posthog from "posthog-js";
-
 import type { UpgradeReason } from "@/components/billing/upgrade-prompt";
 import type { ClipExportSurface } from "@/lib/clip-export-tracking";
-import { isPostHogEnabled } from "@/lib/posthog-config";
+import { getPostHog, isPostHogEnabled } from "@/lib/posthog";
 import type { SupportedVideoSource } from "@/lib/video-upload";
 import type { Workflow } from "@/lib/workflows";
 
@@ -48,9 +46,10 @@ export type ProductEventName = keyof ProductEvents;
 /** Sends one product event. A no-op without a PostHog key; never throws. */
 export function trackEvent<E extends ProductEventName>(event: E, properties: ProductEvents[E]): void {
   if (!isPostHogEnabled || typeof window === "undefined") return;
-  try {
-    posthog.capture(event, properties);
-  } catch {
-    // Analytics must never interrupt the product.
-  }
+  // posthog-js is loaded lazily, so this resolves from the already-warm module.
+  void getPostHog()
+    .then((posthog) => posthog?.capture(event, properties))
+    .catch(() => {
+      // Analytics must never interrupt the product.
+    });
 }

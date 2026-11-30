@@ -27,6 +27,54 @@ FORCE_FRONTEND_BUILD="${FORCE_FRONTEND_BUILD:-${FORCE_REBUILD}}"
 SUPOCLIP_EXTERNAL_SUPERVISOR="${SUPOCLIP_EXTERNAL_SUPERVISOR:-0}"
 USE_PORT_MUX="${USE_PORT_MUX:-0}"
 
+# -----------------------------------------------------------------------------
+# Frontend smoke test: the page has to be usable, not just HTTP 200.
+# A build whose JS chunks are missing, or a page that renders the Next error
+# boundary, still answers 200/307 - which is exactly how "the website says OK
+# but never loads" happens. This checks content, error markers and one chunk.
+# -----------------------------------------------------------------------------
+frontend_page_ok() {
+  local base="$1" label="${2:-Frontend}" page code asset asset_code
+  page="$(mktemp)"
+  code="$(curl -s -o "${page}" -w '%{http_code}' --max-time 10 -L "${base}/sign-in" || true)"
+  if [[ -z "${code}" ]]; then
+    code="000"
+  fi
+  if [[ ! "${code}" =~ ^(200|302|307|308)$ ]]; then
+    echo "[WARNUNG] ${label}: /sign-in antwortet mit HTTP ${code}." >&2
+    rm -f "${page}"
+    return 1
+  fi
+  if [[ ! -s "${page}" ]]; then
+    echo "[WARNUNG] ${label}: /sign-in liefert eine leere Seite." >&2
+    rm -f "${page}"
+    return 1
+  fi
+  if grep -qiE "__next_error__|application error: a (server|client)|module not found|we couldn(&#x27;|')t load|internal server error" "${page}"; then
+    echo "[WARNUNG] ${label}: /sign-in liefert eine Fehlerseite statt der App:" >&2
+    grep -oiE "(__next_error__|module not found|we couldn&#x27;t load[^<]{0,40}|internal server error|application error[^<]{0,40})" "${page}" | head -n 3 >&2 || true
+    rm -f "${page}"
+    return 1
+  fi
+  if ! grep -qi "supoclip" "${page}"; then
+    echo "[WARNUNG] ${label}: /sign-in enthaelt keinen SupoClip-Inhalt." >&2
+    head -c 300 "${page}" >&2 || true
+    echo >&2
+    rm -f "${page}"
+    return 1
+  fi
+  asset="$(grep -oE '/_next/static/[^"]+\.js' "${page}" | head -n 1 || true)"
+  rm -f "${page}"
+  if [[ -n "${asset}" ]]; then
+    asset_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${base}${asset}" || true)"
+    if [[ "${asset_code}" != "200" ]]; then
+      echo "[WARNUNG] ${label}: JS-Bundle ${asset} fehlt (HTTP ${asset_code:-000}); die Seite bliebe im Browser leer." >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+
 stop_supoclip_processes() {
   pkill -f "[r]un_supervisor.sh" >/dev/null 2>&1 || true
   pkill -f "[p]ort1978_mux.js" >/dev/null 2>&1 || true
@@ -769,6 +817,22 @@ while true; do
   if ! pgrep -f "[s]rc.workers.ai_worker.AIWorkerSettings" >/dev/null 2>&1; then
     (cd /opt/supoclip/backend && ${WORKER_LIMIT_PREFIX[@]+"${WORKER_LIMIT_PREFIX[@]}"} env DATABASE_URL="$ASYNC_DB_URL" SUPOCLIP_SERVICE=ai-worker .venv/bin/arq src.workers.ai_worker.AIWorkerSettings >>/var/log/supoclip/ai-worker.log 2>&1 &)
   fi
+  # A running next-server can still serve a broken page (missing chunks, error
+  # boundary). Restart it after two consecutive "no page" answers.
+  if pgrep -f "^next-server" >/dev/null 2>&1 || pgrep -f "[s]erver-request-timeout.cjs" >/dev/null 2>&1; then
+    if curl -s --max-time 6 http://127.0.0.1:3107/sign-in 2>/dev/null | grep -qi "supoclip"; then
+      FE_BAD=0
+    else
+      FE_BAD=$(( ${FE_BAD:-0} + 1 ))
+      if [ "$FE_BAD" -ge 2 ]; then
+        echo "[$(date -Is)] Frontend liefert keine Seite mehr - Next-Server wird neu gestartet." >>/var/log/supoclip/supervisor.log
+        pkill -f "^next-server" >/dev/null 2>&1 || true
+        pkill -f "[s]erver-request-timeout.cjs" >/dev/null 2>&1 || true
+        FE_BAD=0
+        sleep 2
+      fi
+    fi
+  fi
   if ! pgrep -f "^next-server" >/dev/null 2>&1 \
      && ! pgrep -f "[s]erver-request-timeout.cjs" >/dev/null 2>&1 \
      && ! (echo >/dev/tcp/127.0.0.1/3107) >/dev/null 2>&1; then
@@ -813,10 +877,10 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 
-HOME_BODY="$(curl -sL --max-time 5 http://127.0.0.1:3107/sign-in 2>/dev/null || true)"
-if echo "${HOME_BODY}" | grep -q "We couldn't load SupoClip"; then
-  echo "[WARNUNG] Frontend meldet SSR-Fehler." >&2
-  tail -n 30 /var/log/supoclip/frontend.log 2>/dev/null || true
+if ! frontend_page_ok "http://127.0.0.1:3107" "Frontend (:3107)"; then
+  echo "[WARNUNG] Frontend liefert keine benutzbare Seite. Logauszug:" >&2
+  tail -n 60 /var/log/supoclip/frontend.log 2>/dev/null || true
+  echo "[INFO] Der naechste Lauf baut das Frontend komplett neu (FORCE_REBUILD=1)." >&2
   exit 1
 fi
 

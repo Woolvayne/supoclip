@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import posthog from "posthog-js";
 
 import { useSession } from "@/lib/auth-client";
-import { isPostHogEnabled } from "@/lib/posthog";
+import { getPostHog, isPostHogEnabled } from "@/lib/posthog";
 
 export function PostHogIdentity() {
   const { data: session, isPending } = useSession();
@@ -18,8 +17,8 @@ export function PostHogIdentity() {
     if (!user?.id) {
       // The session ended in this tab (expiry, sign-out elsewhere): stop attributing events.
       if (identifiedIdRef.current) {
-        posthog.reset();
         identifiedIdRef.current = null;
+        void getPostHog().then((posthog) => posthog?.reset());
       }
       return;
     }
@@ -27,17 +26,19 @@ export function PostHogIdentity() {
     if (identifiedIdRef.current === user.id) {
       // Same person, new address (Settings → change email): update the property only.
       if (identifiedEmailRef.current !== user.email) {
-        posthog.setPersonProperties({ email: user.email });
         identifiedEmailRef.current = user.email;
+        void getPostHog().then((posthog) => posthog?.setPersonProperties({ email: user.email }));
       }
       return;
     }
-    posthog.identify(user.id, {
-      email: user.email,
-      ...(user.name ? { name: user.name } : {}),
-    });
     identifiedIdRef.current = user.id;
     identifiedEmailRef.current = user.email;
+    void getPostHog().then((posthog) =>
+      posthog?.identify(user.id, {
+        email: user.email,
+        ...(user.name ? { name: user.name } : {}),
+      }),
+    );
   }, [isPending, session?.user]);
 
   return null;

@@ -21,6 +21,15 @@ const posthogRewrites = isPostHogEnabled
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_BUILD_DIR || ".next",
   output: 'standalone',
+  // Smaller responses and no extra downloads on a self-hosted VPS.
+  poweredByHeader: false,
+  compress: true,
+  productionBrowserSourceMaps: false,
+  experimental: {
+    // Rewrite barrel imports (lucide-react, the radix umbrella) into per-icon and
+    // per-primitive imports, so a page only ships the pieces it actually uses.
+    optimizePackageImports: ["lucide-react", "radix-ui", "sonner", "posthog-js", "next-intl"],
+  },
   // Keep canonical tags in the initial <head>, including for Googlebot.
   htmlLimitedBots: /.*/,
   // PostHog's API paths end in a slash (e.g. /e/); don't redirect them.

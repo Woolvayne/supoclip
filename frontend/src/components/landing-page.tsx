@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import Image from "next/image";
@@ -21,13 +22,7 @@ import {
 
 import { Announcements } from "@/components/announcements";
 import { BillingIntervalToggle, ComingSoonTag, useBillingPlanText } from "@/components/billing/upgrade-prompt";
-import { FaqSection } from "@/components/landing/faq-section";
-import { DynamicEditsSection } from "@/components/landing/dynamic-edits-section";
-import { EditorSection } from "@/components/landing/editor-section";
-import { FeatureBento } from "@/components/landing/feature-bento";
 import { HeroStage, SourceStickers } from "@/components/landing/hero-stage";
-import { ProductFilm } from "@/components/landing/product-film";
-import { PublishSection } from "@/components/landing/publish-section";
 import { Reveal, SectionHeading } from "@/components/landing/reveal";
 import { CreatorOfferBanner } from "@/components/marketing/creator-offer-banner";
 import { SiteFooter } from "@/components/marketing/site-footer";
@@ -58,6 +53,16 @@ import {
 } from "@/lib/marketing-links";
 import { APP_STORE_URL, DISCORD_COMMUNITY_URL, GITHUB_URL, HOSTED_APP_URL, PRODUCT_HUNT_BADGE_URL, PRODUCT_HUNT_URL, SOURCE_LICENSE_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
+
+// Below-the-fold sections are their own chunks, so the hero paints without them.
+const ProductFilm = dynamic(() => import("@/components/landing/product-film").then((m) => m.ProductFilm));
+const FeatureBento = dynamic(() => import("@/components/landing/feature-bento").then((m) => m.FeatureBento));
+const DynamicEditsSection = dynamic(() =>
+  import("@/components/landing/dynamic-edits-section").then((m) => m.DynamicEditsSection),
+);
+const EditorSection = dynamic(() => import("@/components/landing/editor-section").then((m) => m.EditorSection));
+const PublishSection = dynamic(() => import("@/components/landing/publish-section").then((m) => m.PublishSection));
+const FaqSection = dynamic(() => import("@/components/landing/faq-section").then((m) => m.FaqSection));
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 

@@ -1,13 +1,14 @@
 import { GET } from "./route";
-import { fetchBackend } from "@/server/backend-api";
+import { fetchBackendOrError } from "@/server/backend-api";
 
+vi.mock("@/server/workspace", () => ({ getVerifiedActiveTeamId: vi.fn().mockResolvedValue(null) }));
 vi.mock("@/server/backend-api", async () => {
   const actual = await vi.importActual<typeof import("@/server/backend-api")>(
     "@/server/backend-api",
   );
   return {
     ...actual,
-    fetchBackend: vi.fn(),
+    fetchBackendOrError: vi.fn(),
   };
 });
 
@@ -17,7 +18,7 @@ describe("/api/share/[...path]", () => {
   });
 
   it("proxies shared results without requiring a session", async () => {
-    vi.mocked(fetchBackend).mockResolvedValue(
+    vi.mocked(fetchBackendOrError).mockResolvedValue(
       new Response(JSON.stringify({ source_title: "Shared result" }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -29,7 +30,7 @@ describe("/api/share/[...path]", () => {
       { params: Promise.resolve({ path: ["token-1"] }) },
     );
 
-    expect(fetchBackend).toHaveBeenCalledWith(
+    expect(fetchBackendOrError).toHaveBeenCalledWith(
       "/tasks/shared/token-1",
       expect.objectContaining({ method: "GET", cache: "no-store" }),
     );
@@ -37,7 +38,7 @@ describe("/api/share/[...path]", () => {
   });
 
   it("forwards range headers for shared video playback", async () => {
-    vi.mocked(fetchBackend).mockResolvedValue(
+    vi.mocked(fetchBackendOrError).mockResolvedValue(
       new Response("video", {
         status: 206,
         headers: { "Content-Type": "video/mp4", "Content-Range": "bytes 0-4/5" },
@@ -51,7 +52,7 @@ describe("/api/share/[...path]", () => {
       { params: Promise.resolve({ path: ["token-1", "clips", "clip-1", "file"] }) },
     );
 
-    expect(fetchBackend).toHaveBeenCalledWith(
+    expect(fetchBackendOrError).toHaveBeenCalledWith(
       "/tasks/shared/token-1/clips/clip-1/file",
       expect.objectContaining({
         extraHeaders: expect.objectContaining({ Range: "bytes=0-4" }),
@@ -66,17 +67,17 @@ describe("/api/share/[...path]", () => {
     );
 
     expect(response.status).toBe(404);
-    expect(fetchBackend).not.toHaveBeenCalled();
+    expect(fetchBackendOrError).not.toHaveBeenCalled();
   });
 
   it("preserves attachment downloads through a signed storage redirect", async () => {
-    vi.mocked(fetchBackend).mockResolvedValue(new Response(null, {
+    vi.mocked(fetchBackendOrError).mockResolvedValue(new Response(null, {
       status: 307, headers: { Location: "https://storage.test/signed-download", "Cache-Control": "private, no-store" },
     }));
     const response = await GET(new Request("http://localhost/api/share/token/clips/clip/file?download=true&v=123"), {
       params: Promise.resolve({ path: ["token", "clips", "clip", "file"] }),
     });
-    expect(fetchBackend).toHaveBeenCalledWith("/tasks/shared/token/clips/clip/file?download=true", expect.anything());
+    expect(fetchBackendOrError).toHaveBeenCalledWith("/tasks/shared/token/clips/clip/file?download=true", expect.anything());
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("https://storage.test/signed-download");
   });

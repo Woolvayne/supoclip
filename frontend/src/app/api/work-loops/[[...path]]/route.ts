@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import {
   createTextProxyResponse,
   extractApiKeyHeaders,
-  fetchBackend,
+  fetchBackendOrError,
 } from "@/server/backend-api";
 import { getServerSession } from "@/server/session";
 
@@ -30,7 +30,7 @@ async function proxy(
   const body =
     request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();
 
-  const upstream = await fetchBackend(target, {
+  const upstream = await fetchBackendOrError(target, {
     method: request.method,
     ...(session?.user?.id ? { userId: session.user.id } : {}),
     extraHeaders: {

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 
-import { createTextProxyResponse, fetchBackend } from "@/server/backend-api";
+import {
+  createTextProxyResponse,
+  fetchBackendOrError,
+} from "@/server/backend-api";
 import { getServerSession } from "@/server/session";
 
 // Generic authenticated proxy for /social/* backend routes (connections,
@@ -27,7 +30,7 @@ async function proxySocialRequest(
   const body =
     request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();
 
-  const upstream = await fetchBackend(targetPath, {
+  const upstream = await fetchBackendOrError(targetPath, {
     method: request.method,
     userId: session.user.id,
     extraHeaders: {

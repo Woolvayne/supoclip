@@ -50,6 +50,64 @@ export function buildBackendUrl(path: string) {
 
 const TRACE_ID_PATTERN = /^[A-Za-z0-9._-]{8,128}$/;
 
+/**
+ * Node/undici transport failures caused by a backend restart, a crash or a
+ * deploy: the socket dies before any response exists. A few hundred
+ * milliseconds of retry hides that gap for the user.
+ */
+const RETRYABLE_TRANSPORT_CODES = new Set([
+  "UND_ERR_SOCKET",
+  "UND_ERR_CLOSED",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "EPIPE",
+  "ETIMEDOUT",
+]);
+
+/** Attempts for idempotent backend calls (a POST is never replayed). */
+export const DEFAULT_BACKEND_ATTEMPTS = 3;
+export const BACKEND_RETRY_DELAY_MS = 300;
+
+function errorCode(error: unknown, depth = 0): string | undefined {
+  if (!error || typeof error !== "object" || depth > 5) return undefined;
+  const candidate = error as { code?: unknown; cause?: unknown };
+  if (typeof candidate.code === "string") return candidate.code;
+  return errorCode(candidate.cause, depth + 1);
+}
+
+export function isRetryableBackendError(error: unknown) {
+  const code = errorCode(error);
+  return Boolean(code && RETRYABLE_TRANSPORT_CODES.has(code));
+}
+
+export function isBackendAbortError(error: unknown) {
+  return (error as { name?: string } | null)?.name === "AbortError";
+}
+
+/**
+ * Turns a dead backend connection into an answer the UI can show.
+ *
+ * The raw undici error carries the whole socket object (see the standalone
+ * server log), so it is logged as one line instead of being rethrown.
+ */
+export function backendUnavailableResponse(error: unknown, context: string) {
+  const code = errorCode(error) ?? (error instanceof Error ? error.name : "unknown");
+  console.error(`[backend-proxy] ${context} failed (${code})`);
+  return new Response(
+    JSON.stringify({
+      error: "Backend unavailable",
+      detail:
+        "The backend closed the connection - usually a restart or deploy. Retry in a moment.",
+      code,
+    }),
+    {
+      status: 502,
+      headers: { "content-type": "application/json", "cache-control": "no-store" },
+    },
+  );
+}
+
 /** Which app made the request. The backend evaluates feature flags per platform. */
 export const CLIENT_HEADER = "x-supoclip-client";
 
@@ -86,16 +144,18 @@ export async function fetchBackend(
     /** A team id, `null` for the personal workspace, or omit for the caller's active workspace (the cookie, checked against their memberships). */
     teamId?: string | null;
     extraHeaders?: HeadersInit;
+    /** Total attempts for idempotent requests; ignored for unsafe methods. */
+    attempts?: number;
   } = {},
 ) {
-  const { userId, teamId, extraHeaders, headers, ...rest } = init;
+  const { userId, teamId, extraHeaders, headers, attempts, ...rest } = init;
   const resolvedTeamId = userId
     ? teamId === undefined
       ? await getVerifiedActiveTeamId(userId)
       : teamId
     : null;
 
-  return fetch(buildBackendUrl(path), {
+  const requestInit: RequestInit = {
     redirect: "manual",
     ...rest,
     headers: {
@@ -103,6 +163,78 @@ export async function fetchBackend(
       ...(userId ? buildBackendAuthHeaders(userId, resolvedTeamId) : {}),
       ...(headers ?? {}),
       ...(extraHeaders ?? {}),
+    },
+  };
+  const url = buildBackendUrl(path);
+  const method = (rest.method ?? "GET").toUpperCase();
+  const idempotent = method === "GET" || method === "HEAD";
+  const maxAttempts = idempotent
+    ? Math.max(1, attempts ?? DEFAULT_BACKEND_ATTEMPTS)
+    : 1;
+
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await fetch(url, requestInit);
+    } catch (error) {
+      lastError = error;
+      if (attempt >= maxAttempts || !isRetryableBackendError(error)) break;
+      await new Promise((resolve) =>
+        setTimeout(resolve, BACKEND_RETRY_DELAY_MS * attempt),
+      );
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * `fetchBackend` that never throws for a dead backend: callers proxy the
+ * returned 502 like any other backend answer.
+ */
+export async function fetchBackendOrError(
+  path: string,
+  init: Parameters<typeof fetchBackend>[1] = {},
+) {
+  try {
+    return await fetchBackend(path, init);
+  } catch (error) {
+    // The browser left; there is nobody to answer.
+    if (isBackendAbortError(error)) throw error;
+    return backendUnavailableResponse(error, `${init.method ?? "GET"} ${path}`);
+  }
+}
+
+/**
+ * Ends a proxied download cleanly when the backend dies mid-transfer.
+ *
+ * A restart during a 28 MB clip download closes the upstream socket halfway
+ * through; rethrowing that leaves the whole undici socket object in the log.
+ * Ending the response instead is what players already handle - they re-request
+ * the missing byte range. JSON answers are left alone so a broken body stays a
+ * visible error rather than looking like a short, valid payload.
+ */
+function endStreamOnUpstreamError(body: ReadableStream<Uint8Array> | null) {
+  if (!body) return body;
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (error) {
+        console.error(
+          `[backend-proxy] upstream transfer ended early (${errorCode(error) ?? "unknown"})`,
+        );
+        try {
+          controller.close();
+        } catch {
+          // The consumer already closed the stream.
+        }
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
     },
   });
 }
@@ -119,10 +251,13 @@ export function createProxyResponse(
     }
   }
 
-  return new Response(upstream.body, {
-    status: upstream.status,
-    headers: responseHeaders,
-  });
+  const contentType = upstream.headers.get("content-type") ?? "";
+  return new Response(
+    contentType.includes("json")
+      ? upstream.body
+      : endStreamOnUpstreamError(upstream.body),
+    { status: upstream.status, headers: responseHeaders },
+  );
 }
 
 export async function createTextProxyResponse(

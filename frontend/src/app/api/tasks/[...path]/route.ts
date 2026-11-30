@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { createProxyResponse, fetchBackend } from "@/server/backend-api";
+import {
+  backendUnavailableResponse,
+  createProxyResponse,
+  fetchBackend,
+  isBackendAbortError,
+} from "@/server/backend-api";
 import { getServerSession } from "@/server/session";
 
 /** Editor media served from this origin (canvas pixels must stay readable). */
@@ -23,28 +28,36 @@ async function proxyTaskRequest(
       ? undefined
       : await request.text();
 
-  const upstream = await fetchBackend(targetPath, {
-    method: request.method,
-    // Close the backend stream even when the client leaves before headers arrive.
-    signal: request.signal,
-    userId: session.user.id,
-    extraHeaders: {
-      ...(body && request.headers.get("content-type")
-        ? { "Content-Type": request.headers.get("content-type") as string }
-        : {}),
-      ...(request.headers.get("accept")
-        ? { Accept: request.headers.get("accept") as string }
-        : {}),
-      ...(request.headers.get("range")
-        ? { Range: request.headers.get("range") as string }
-        : {}),
-      ...(request.headers.get("if-range")
-        ? { "If-Range": request.headers.get("if-range") as string }
-        : {}),
-    },
-    body,
-    cache: "no-store",
-  });
+  let upstream: Response;
+  try {
+    upstream = await fetchBackend(targetPath, {
+      method: request.method,
+      // Close the backend stream even when the client leaves before headers arrive.
+      signal: request.signal,
+      userId: session.user.id,
+      extraHeaders: {
+        ...(body && request.headers.get("content-type")
+          ? { "Content-Type": request.headers.get("content-type") as string }
+          : {}),
+        ...(request.headers.get("accept")
+          ? { Accept: request.headers.get("accept") as string }
+          : {}),
+        ...(request.headers.get("range")
+          ? { Range: request.headers.get("range") as string }
+          : {}),
+        ...(request.headers.get("if-range")
+          ? { "If-Range": request.headers.get("if-range") as string }
+          : {}),
+      },
+      body,
+      cache: "no-store",
+    });
+  } catch (error) {
+    // A backend restart mid-request is not something the page can fix: answer
+    // with a readable 502 instead of streaming a raw socket error to the log.
+    if (isBackendAbortError(error)) throw error;
+    return backendUnavailableResponse(error, `${request.method} ${targetPath}`);
+  }
 
   // Canvas video needs a CORS-enabled response (the dynamic-edit matte is read
   // back pixel by pixel, which a cross-origin frame would forbid). Following a same-origin
@@ -72,10 +85,16 @@ async function proxyTaskRequest(
     }
     // Location comes from the authenticated backend, never the client. Do not
     // send its signed backend-auth headers, cookies, or client credentials to S3.
-    const media = await fetch(target.toString(), {
-      method: "GET", headers: mediaHeaders, signal: request.signal,
-      cache: "no-store", credentials: "omit",
-    });
+    let media: Response;
+    try {
+      media = await fetch(target.toString(), {
+        method: "GET", headers: mediaHeaders, signal: request.signal,
+        cache: "no-store", credentials: "omit",
+      });
+    } catch (error) {
+      if (isBackendAbortError(error)) throw error;
+      return backendUnavailableResponse(error, `GET storage ${path.join("/")}`);
+    }
     const response = createProxyResponse(media);
     response.headers.set("cache-control", "private, no-store");
     return response;

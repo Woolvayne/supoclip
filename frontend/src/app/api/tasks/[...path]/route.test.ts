@@ -3,6 +3,8 @@ import { fetchBackend } from "@/server/backend-api";
 import { getServerSession } from "@/server/session";
 
 vi.mock("@/server/session", () => ({ getServerSession: vi.fn() }));
+// Keeps the real backend-api module (imported below) from pulling in Prisma.
+vi.mock("@/server/workspace", () => ({ getVerifiedActiveTeamId: vi.fn().mockResolvedValue(null) }));
 vi.mock("@/server/backend-api", async () => ({
   ...await vi.importActual<typeof import("@/server/backend-api")>("@/server/backend-api"),
   fetchBackend: vi.fn(),
@@ -115,4 +117,30 @@ it("keeps redirects for editor files outside the media allowlist", async () => {
   const response = await GET(new Request("https://app.example/"), context(["task", "clips", "clip", "editor", "media", "other.mp4"]));
   expect(response.status).toBe(307);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("answers with a readable 502 when the backend dies mid-request", async () => {
+  const socketError = Object.assign(new TypeError("fetch failed"), {
+    cause: { code: "UND_ERR_SOCKET" },
+  });
+  vi.mocked(fetchBackend).mockRejectedValue(socketError);
+  const request = new Request("https://app.example/api/tasks/task/clips/clip/download");
+
+  const response = await GET(request, context(["task", "clips", "clip", "download"]));
+
+  expect(response.status).toBe(502);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({
+    error: "Backend unavailable",
+    detail: expect.stringContaining("Retry in a moment"),
+    code: "UND_ERR_SOCKET",
+  });
+});
+
+it("does not swallow a request the client cancelled itself", async () => {
+  const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
+  vi.mocked(fetchBackend).mockRejectedValue(abort);
+  const request = new Request("https://app.example/api/tasks/task");
+
+  await expect(GET(request, context(["task"]))).rejects.toThrow("aborted");
 });

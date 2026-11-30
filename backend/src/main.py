@@ -71,6 +71,16 @@ def create_app(
             async with AsyncSessionLocal() as db:
                 await load_runtime_settings_cache(db)
             logger.info("✅ Runtime settings loaded")
+            # Logged after the runtime settings load so an admin-stored key
+            # (or an alias such as GROQ_KEY) is already visible here.
+            transcription_config = get_config()
+            logger.info(
+                "Transcription: provider=%s fallback=%s groq_model=%s groq_key=%s",
+                transcription_config.transcription_provider,
+                transcription_config.transcription_fallback_provider,
+                transcription_config.groq_transcription_model,
+                "set" if transcription_config.groq_api_key else "missing",
+            )
             try:
                 # Pre-inbox Discord webhooks become admin-managed rows, once (docs/feedback.md).
                 from .feedback.webhooks import import_env_webhooks

@@ -4,6 +4,10 @@ What changed in SupoClip for people using the product. Newest dates are first.
 
 Add a line here when a pull request changes something a user can see. Use **New**, **Improved**, **Fixed**, or **Under the hood**, describe the change in plain language, and link the pull request. Skip internal-only work, or fold it into one **Under the hood** line. Do not include customer names, email addresses, user IDs, or anything else private.
 
+## 2026-11-30
+
+- **Improved:** Transcription is now fast by default. SupoClip sends a small audio track to Groq's hosted Whisper, which transcribes roughly 160x faster than real time and whose free plan covers 8 hours of audio per day without a credit card. Long sources are split into pieces under the 25 MB upload cap and the word timings are stitched back onto the full timeline, so karaoke captions stay in sync. If Groq has no key, runs out of quota or errors out, SupoClip falls back to local Whisper (or AssemblyAI) instead of failing the task. A Groq key that is already stored anywhere is reused automatically - `GROQ_API_KEY`, `GROQ_KEY`, `GROQ_API_TOKEN`, `GROQ_TOKEN`, an OpenAI-compatible key pointing at Groq, a key saved in the admin settings, or a `gsk_...` entry the self-host script finds in `.secrets.env` or `backend/.env` - so an existing setup needs no new configuration. Keep `TRANSCRIPTION_PROVIDER=assemblyai` / `whisper` to stay on the old path; `TRANSCRIPTION_FALLBACK_PROVIDER` chooses the backup.
+
 ## 2026-11-27
 
 - **New:** Workflows. Watch a YouTube channel and every new upload is clipped automatically — add the channel by link or @handle on the new Workflows tab, and each new video becomes a highlights task with your usual settings minutes after it goes up. Existing uploads are never clipped as backlog, a video you already queued by hand is not processed twice, and pausing a workflow stops the clipping until you turn it back on. ([#2](https://github.com/Woolvayne/supoclip/pull/2))

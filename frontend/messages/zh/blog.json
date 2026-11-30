@@ -389,7 +389,7 @@
     "requirements": {
       "heading": "要求",
       "li1": "<strong>Docker</strong>，带 Compose v2（<code>docker compose</code>）或独立的 <code>docker-compose</code>，外加 Git。",
-      "li2": "<strong>一个转写来源</strong>，用 <code>TRANSCRIPTION_PROVIDER</code> 设置：<code>assemblyai</code>（默认，需要 <code>ASSEMBLY_AI_API_KEY</code>）、<code>whisper</code>（本地，无需密钥）或 <code>youtube_captions</code>（仅 YouTube 链接）。",
+      "li2": "<strong>一个转写来源</strong>，用 <code>TRANSCRIPTION_PROVIDER</code> 设置：<code>groq</code>（默认，免费额度，带逐词时间戳，需要 <code>GROQ_API_KEY</code>）、<code>whisper</code>（本地，无需密钥）、<code>assemblyai</code>（需要 <code>ASSEMBLY_AI_API_KEY</code>）或 <code>youtube_captions</code>（仅 YouTube 链接）。",
       "li3": "<strong>一个用来选择短片的 LLM</strong>，用 <code>LLM=provider:model</code> 设置：OpenAI、Google、Anthropic、OpenRouter（各自需要 API 密钥），或本地的 <code>ollama:</code> 模型。",
       "li4": "<strong>可选：</strong>用于 B-roll 叠加的 <code>PEXELS_API_KEY</code>。",
       "note": "第一次构建镜像会下载 Python 和 Node 依赖。<quickstart>快速开始</quickstart>估计要 5–10 分钟；实际取决于你的网络和 CPU。"

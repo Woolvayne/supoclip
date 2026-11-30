@@ -23,8 +23,39 @@ class Config:
         self.ollama_api_key = self._get_runtime_setting("OLLAMA_API_KEY")
 
         self.whisper_model = os.getenv("WHISPER_MODEL") or os.getenv("WHISPER_MODEL_SIZE", "base")
-        self.transcription_provider = self._normalize_transcription_provider(
-            os.getenv("TRANSCRIPTION_PROVIDER", "assemblyai")
+        self.groq_api_key = self._resolve_groq_api_key()
+        self.assembly_ai_api_key = self._get_runtime_setting("ASSEMBLY_AI_API_KEY")
+        self.transcription_provider = self._resolve_transcription_provider(
+            os.getenv("TRANSCRIPTION_PROVIDER"),
+            groq_api_key=self.groq_api_key,
+            assembly_ai_api_key=self.assembly_ai_api_key,
+        )
+        # Used when the primary provider fails (no key, rate limit, timeout).
+        self.transcription_fallback_provider = (
+            self._normalize_transcription_fallback_provider(
+                os.getenv("TRANSCRIPTION_FALLBACK_PROVIDER", "whisper")
+            )
+        )
+        self.groq_transcription_model = (
+            os.getenv("GROQ_TRANSCRIPTION_MODEL", "").strip() or "whisper-large-v3-turbo"
+        )
+        self.groq_transcription_base_url = (
+            os.getenv("GROQ_TRANSCRIPTION_BASE_URL", "").strip()
+            or "https://api.groq.com/openai/v1"
+        ).rstrip("/")
+        # Groq's free plan caps uploads at 25 MB. 32 kbit/s mono keeps every
+        # 30-minute chunk around 7 MB, far below that ceiling.
+        self.groq_transcription_chunk_seconds = max(
+            60, min(3300, self._get_int_env("GROQ_TRANSCRIPTION_CHUNK_SECONDS", 1800))
+        )
+        self.groq_transcription_timeout_seconds = max(
+            30, min(900, self._get_int_env("GROQ_TRANSCRIPTION_TIMEOUT_SECONDS", 300))
+        )
+        self.groq_transcription_max_attempts = max(
+            1, min(10, self._get_int_env("GROQ_TRANSCRIPTION_MAX_ATTEMPTS", 4))
+        )
+        self.groq_transcription_max_retry_wait_seconds = max(
+            1, min(300, self._get_int_env("GROQ_TRANSCRIPTION_MAX_RETRY_WAIT_SECONDS", 60))
         )
         # Empty means auto-detect the spoken language; otherwise an AssemblyAI
         # language code such as "es" or "en_us" forces it.
@@ -34,7 +65,6 @@ class Config:
         self.llm = self._get_runtime_setting("LLM") or self._infer_default_llm()
         # Optional separate model for the cross-window candidate rerank pass.
         self.rerank_llm = self._get_optional_env("RERANK_LLM") or self.llm
-        self.assembly_ai_api_key = self._get_runtime_setting("ASSEMBLY_AI_API_KEY")
         # An explicit deployment choice overrides the model for every processing mode.
         self.assembly_ai_speech_model = os.getenv("ASSEMBLY_AI_SPEECH_MODEL", "").strip()
         self.assembly_ai_http_timeout_seconds = int(
@@ -468,6 +498,7 @@ class Config:
     def as_runtime_settings(self) -> dict[str, str | None]:
         return {
             "ASSEMBLY_AI_API_KEY": self.assembly_ai_api_key,
+            "GROQ_API_KEY": self.groq_api_key,
             "LLM": self.llm,
             "OPENAI_API_KEY": self.openai_api_key,
             "OPENROUTER_API_KEY": self.openrouter_api_key,
@@ -551,9 +582,69 @@ class Config:
     @staticmethod
     def _normalize_transcription_provider(value: str | None) -> str:
         normalized = (value or "").strip().lower().replace("-", "_")
-        if normalized in ("whisper", "youtube_captions"):
+        if normalized == "assembly_ai":
+            return "assemblyai"
+        if normalized in ("groq", "whisper", "assemblyai", "youtube_captions"):
             return normalized
-        return "assemblyai"
+        return "groq"
+
+    def _resolve_groq_api_key(self) -> str | None:
+        """Find a Groq key wherever the deployment already stored one.
+
+        The same key is used for transcription and for ``groq:*`` LLM models,
+        so a key entered once for another purpose must not have to be copied.
+        """
+        for name in ("GROQ_API_KEY", "GROQ_KEY", "GROQ_API_TOKEN", "GROQ_TOKEN"):
+            value = self._get_runtime_setting(name)
+            if value:
+                return value
+        # Groq is also reachable through the OpenAI-compatible endpoint; reuse
+        # that key when the configured base URL points at Groq.
+        base_url = (self._get_optional_env("OPENAI_BASE_URL") or "").lower()
+        if "groq.com" in base_url:
+            openai_key = self._get_runtime_setting("OPENAI_API_KEY")
+            if openai_key:
+                return openai_key
+        return None
+
+    @classmethod
+    def _resolve_transcription_provider(
+        cls,
+        requested: str | None,
+        *,
+        groq_api_key: str | None = None,
+        assembly_ai_api_key: str | None = None,
+    ) -> str:
+        """Pick a provider that the deployment can actually use.
+
+        Groq is the default. An upgrade must not break an existing install, so
+        a provider whose credentials are missing is swapped for one that has
+        them: an old ``TRANSCRIPTION_PROVIDER=assemblyai`` line with only a
+        Groq key still transcribes through Groq, and vice versa.
+        """
+        value = (requested or "").strip()
+        provider = cls._normalize_transcription_provider(value)
+
+        if not value:
+            if not groq_api_key and assembly_ai_api_key:
+                return "assemblyai"
+            return provider
+
+        if provider == "assemblyai" and not assembly_ai_api_key and groq_api_key:
+            return "groq"
+        if provider == "groq" and not groq_api_key and assembly_ai_api_key:
+            return "assemblyai"
+        return provider
+
+    @staticmethod
+    def _normalize_transcription_fallback_provider(value: str | None) -> str:
+        """Backup provider used when the primary transcription fails."""
+        normalized = (value or "").strip().lower().replace("-", "_")
+        if normalized in ("none", "off", "disabled", "no"):
+            return "none"
+        if normalized in ("whisper", "assemblyai", "groq"):
+            return normalized
+        return "whisper"
 
     @staticmethod
     def _normalize_transcription_language(value: str | None) -> str:

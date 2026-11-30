@@ -84,8 +84,11 @@ cp .env.example .env
       <h3>{t.rich(`${slug}.install.providersHeading`, { code })}</h3>
       <p>{t.rich(`${slug}.install.providersBody`, { code })}</p>
       <CodeBlock label={t(`${slug}.install.labelEnv`)}>{`
-TRANSCRIPTION_PROVIDER=assemblyai
-ASSEMBLY_AI_API_KEY=your_assemblyai_key
+TRANSCRIPTION_PROVIDER=groq
+GROQ_API_KEY=your_groq_key
+
+# Alternative: local Whisper (no key, slower) or AssemblyAI
+# TRANSCRIPTION_PROVIDER=whisper
 
 LLM=google-gla:gemini-3-flash-preview
 GOOGLE_API_KEY=your_google_key

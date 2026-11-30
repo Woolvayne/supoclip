@@ -389,7 +389,7 @@
     "requirements": {
       "heading": "Kebutuhan",
       "li1": "<strong>Docker</strong> dengan Compose v2 (<code>docker compose</code>) atau <code>docker-compose</code> yang berdiri sendiri, plus Git.",
-      "li2": "<strong>Sumber transkripsi</strong>, diatur dengan <code>TRANSCRIPTION_PROVIDER</code>: <code>assemblyai</code> (default, butuh <code>ASSEMBLY_AI_API_KEY</code>), <code>whisper</code> (lokal, tanpa kunci), atau <code>youtube_captions</code> (hanya tautan YouTube).",
+      "li2": "<strong>Sumber transkripsi</strong>, diatur dengan <code>TRANSCRIPTION_PROVIDER</code>: <code>groq</code> (default, kuota gratis dengan penanda waktu per kata, butuh <code>GROQ_API_KEY</code>), <code>whisper</code> (lokal, tanpa kunci), <code>assemblyai</code> (butuh <code>ASSEMBLY_AI_API_KEY</code>), atau <code>youtube_captions</code> (hanya tautan YouTube).",
       "li3": "<strong>LLM untuk pemilihan clip</strong>, diatur dengan <code>LLM=provider:model</code>: OpenAI, Google, Anthropic, OpenRouter (masing-masing butuh kunci API-nya), atau model <code>ollama:</code> lokal.",
       "li4": "<strong>Opsional:</strong> <code>PEXELS_API_KEY</code> untuk overlay B-roll.",
       "note": "Build image pertama mengunduh dependensi Python dan Node. <quickstart>Mulai cepat</quickstart> memperkirakan 5–10 menit; itu bervariasi menurut koneksi dan CPU-mu."

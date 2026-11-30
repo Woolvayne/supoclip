@@ -10,6 +10,8 @@ Add a line here when a pull request changes something a user can see. Use **New*
 
 - **Fixed:** A backend restart during an update no longer breaks the page. While the backend starts, requests for tasks, shares, social, workflows and auto-clips are retried for a moment instead of failing, and the browser gets a short "backend unavailable, retry" answer instead of a raw socket error in the log. A clip download that is cut off halfway through now simply ends, so the player requests the missing part again instead of the server dumping the whole socket object into the log. ([#12](https://github.com/Woolvayne/supoclip/pull/12))
 
+- **Fixed:** Starting SupoClip with `SupoClip.bat` no longer ends in a window that waits for a key press. When everything is up, the window shows the finished address, keeps it in `C:\SupoClip\AKTUELLE_URL.txt` and on the clipboard, and closes by itself after 20 seconds. Only a real failure stops and waits for a key, and it now says which exit code it failed with and where the log is. ([#13](https://github.com/Woolvayne/supoclip/pull/13))
+
 ## 2026-11-27
 
 - **New:** Workflows. Watch a YouTube channel and every new upload is clipped automatically — add the channel by link or @handle on the new Workflows tab, and each new video becomes a highlights task with your usual settings minutes after it goes up. Existing uploads are never clipped as backlog, a video you already queued by hand is not processed twice, and pausing a workflow stops the clipping until you turn it back on. ([#2](https://github.com/Woolvayne/supoclip/pull/2))

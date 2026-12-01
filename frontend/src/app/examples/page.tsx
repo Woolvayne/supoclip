@@ -8,15 +8,15 @@ import { ExamplesCatalog } from "@/components/marketing/examples-catalog";
 import { SiteFooter } from "@/components/marketing/site-footer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { exampleClips, examplesMediaOrigin, getExamplesCatalog } from "@/lib/examples";
+import { exampleClips, examplesMediaOrigin, getExamplesCatalogOrEmpty } from "@/lib/examples";
 import { getSiteUrl } from "@/lib/site";
 
 export const revalidate = 3600;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("examples");
-  const catalog = await getExamplesCatalog();
-  const { clip } = exampleClips(catalog).sort((a, b) => b.clip.viralityScore - a.clip.viralityScore)[0];
+  const catalog = await getExamplesCatalogOrEmpty();
+  const best = exampleClips(catalog).sort((a, b) => b.clip.viralityScore - a.clip.viralityScore)[0];
   const title = t("meta.title");
   const description = t("meta.description");
   const url = `${getSiteUrl()}/examples`;
@@ -31,17 +31,18 @@ export async function generateMetadata(): Promise<Metadata> {
       url,
       siteName: "SupoClip",
       type: "website",
-      images: [{ url: clip.posterUrl, width: clip.width, height: clip.height, alt: clip.title }],
+      ...(best ? { images: [{ url: best.clip.posterUrl, width: best.clip.width, height: best.clip.height, alt: best.clip.title }] } : {}),
     },
-    twitter: { card: "summary_large_image", title, description, images: [clip.posterUrl] },
+    ...(best ? { twitter: { card: "summary_large_image" as const, title, description, images: [best.clip.posterUrl] } } : {}),
   };
 }
 
 export default async function ExamplesPage() {
   const t = await getTranslations("examples");
-  const catalog = await getExamplesCatalog();
+  const catalog = await getExamplesCatalogOrEmpty();
   const siteUrl = getSiteUrl();
   const clips = exampleClips(catalog);
+  const mediaOrigin = examplesMediaOrigin(catalog);
   const structuredData = {
     "@context": "https://schema.org",
     "@graph": [
@@ -75,7 +76,7 @@ export default async function ExamplesPage() {
 
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <link rel="preconnect" href={examplesMediaOrigin(catalog)} />
+      {mediaOrigin ? <link rel="preconnect" href={mediaOrigin} /> : null}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <header className="border-b bg-background/95">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
@@ -101,7 +102,11 @@ export default async function ExamplesPage() {
       </section>
 
       <div className="mx-auto max-w-6xl px-6 py-12 md:py-16">
-        <ExamplesCatalog sources={catalog.sources} />
+        {clips.length > 0 ? (
+          <ExamplesCatalog sources={catalog.sources} />
+        ) : (
+          <p className="rounded-lg border bg-muted/40 p-6 text-sm leading-7 text-muted-foreground">{t("unavailable")}</p>
+        )}
 
         <aside className="mt-14 flex gap-3 rounded-lg border bg-muted/40 p-5 text-sm leading-7 text-muted-foreground">
           <Info aria-hidden className="mt-1 size-4 shrink-0" />

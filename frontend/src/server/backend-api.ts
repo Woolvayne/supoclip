@@ -137,6 +137,15 @@ export async function backendTraceHeaders(): Promise<Record<string, string>> {
   };
 }
 
+/** Anything slower than this shows up in frontend.log, so a laggy page has a name. */
+const SLOW_BACKEND_CALL_MS = 3000;
+
+/** One line per slow upstream call: which endpoint, how long, and what it answered. */
+function logSlowBackendCall(method: string, path: string, durationMs: number, status: number) {
+  if (durationMs < SLOW_BACKEND_CALL_MS) return;
+  console.warn(`[backend-proxy] slow ${method} ${path} took ${durationMs}ms (HTTP ${status})`);
+}
+
 export async function fetchBackend(
   path: string,
   init: RequestInit & {
@@ -174,8 +183,11 @@ export async function fetchBackend(
 
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const startedAt = Date.now();
     try {
-      return await fetch(url, requestInit);
+      const response = await fetch(url, requestInit);
+      logSlowBackendCall(method, path, Date.now() - startedAt, response.status);
+      return response;
     } catch (error) {
       lastError = error;
       if (attempt >= maxAttempts || !isRetryableBackendError(error)) break;

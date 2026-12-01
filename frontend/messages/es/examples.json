@@ -43,5 +43,6 @@
     "body": "Pega un enlace de YouTube o sube un archivo. SupoClip encuentra los mejores momentos y te da clips verticales con subtítulos en minutos.",
     "signUp": "Empieza a crear clips",
     "pricing": "Precios"
-  }
+  },
+  "unavailable": "La galería de ejemplos no está disponible en esta instalación."
 }

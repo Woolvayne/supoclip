@@ -43,5 +43,6 @@
     "body": "粘贴 YouTube 链接或上传文件。SupoClip 会找出最佳时刻，几分钟内给你带字幕的竖屏片段。",
     "signUp": "开始剪辑",
     "pricing": "价格"
-  }
+  },
+  "unavailable": "此安装不提供示例画廊。"
 }

@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import fixture from "@/test/fixtures/examples-manifest.json";
-import { exampleClips, formatClipLength, getExamplesCatalog, parseExamplesManifest } from "./examples";
+import {
+  EMPTY_EXAMPLES_CATALOG,
+  exampleClips,
+  examplesMediaOrigin,
+  formatClipLength,
+  getExamplesCatalog,
+  getExamplesCatalogOrEmpty,
+  hasExamples,
+  parseExamplesManifest,
+} from "./examples";
 
 const clone = () => structuredClone(fixture) as typeof fixture & Record<string, unknown>;
 
@@ -74,4 +83,31 @@ it("formats clip lengths as m:ss", () => {
   expect(formatClipLength(37.4)).toBe("0:37");
   expect(formatClipLength(59.6)).toBe("1:00");
   expect(formatClipLength(125)).toBe("2:05");
+});
+
+describe("getExamplesCatalogOrEmpty", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("builds without the catalog when the manifest is unreachable", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("fetch failed")));
+    await expect(getExamplesCatalogOrEmpty()).resolves.toBe(EMPTY_EXAMPLES_CATALOG);
+    expect(hasExamples(EMPTY_EXAMPLES_CATALOG)).toBe(false);
+    expect(examplesMediaOrigin(EMPTY_EXAMPLES_CATALOG)).toBeNull();
+  });
+
+  it("still fails when the build is required to have examples", async () => {
+    vi.stubEnv("SUPOCLIP_REQUIRE_EXAMPLES", "1");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("Not found", { status: 404 })));
+    await expect(getExamplesCatalogOrEmpty()).rejects.toThrow(/HTTP 404/);
+  });
+
+  it("returns the catalog when the manifest loads", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(fixture)));
+    const catalog = await getExamplesCatalogOrEmpty();
+    expect(hasExamples(catalog)).toBe(true);
+    expect(examplesMediaOrigin(catalog)).toBe("https://media.example.test");
+  });
 });

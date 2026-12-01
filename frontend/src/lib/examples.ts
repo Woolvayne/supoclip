@@ -135,6 +135,34 @@ export async function getExamplesCatalog(): Promise<ExamplesCatalog> {
   return parseExamplesManifest(await response.json());
 }
 
+/**
+ * The hosted examples worker is not reachable from every network, and a failed
+ * build leaves the previously built frontend running - which looks exactly like
+ * "the update did nothing". Self-hosted builds therefore degrade to an empty
+ * catalog (the page and the sitemap then simply omit the examples), while the
+ * hosted build keeps failing loudly: set SUPOCLIP_REQUIRE_EXAMPLES=1 to opt in.
+ */
+export const EMPTY_EXAMPLES_CATALOG: ExamplesCatalog = { generatedAt: "1970-01-01", sources: [] };
+
+export function examplesAreRequired() {
+  return process.env.SUPOCLIP_REQUIRE_EXAMPLES === "1";
+}
+
+export async function getExamplesCatalogOrEmpty(): Promise<ExamplesCatalog> {
+  try {
+    return await getExamplesCatalog();
+  } catch (error) {
+    if (examplesAreRequired()) throw error;
+    console.warn(`[examples] catalog unavailable, building without it: ${error instanceof Error ? error.message : String(error)}`);
+    return EMPTY_EXAMPLES_CATALOG;
+  }
+}
+
+/** True when the catalog has clips to show. */
+export function hasExamples(catalog: ExamplesCatalog) {
+  return catalog.sources.some((source) => source.clips.length > 0);
+}
+
 export function exampleClips(catalog: ExamplesCatalog) {
   return catalog.sources.flatMap((source) => source.clips.map((clip) => ({ source, clip })));
 }
@@ -146,6 +174,7 @@ export function formatClipLength(seconds: number) {
 }
 
 /** Media origin for preconnect, taken from the manifest's own URLs. */
-export function examplesMediaOrigin(catalog: ExamplesCatalog) {
-  return new URL(catalog.sources[0].clips[0].videoUrl).origin;
+export function examplesMediaOrigin(catalog: ExamplesCatalog): string | null {
+  const first = catalog.sources.find((source) => source.clips.length > 0);
+  return first ? new URL(first.clips[0].videoUrl).origin : null;
 }

@@ -43,5 +43,6 @@
     "body": "Paste a YouTube link or upload a file. SupoClip finds the best moments and gives you captioned vertical clips in minutes.",
     "signUp": "Start clipping",
     "pricing": "Pricing"
-  }
+  },
+  "unavailable": "The example gallery is not available on this installation."
 }

@@ -675,7 +675,7 @@ def get_video_transcript(
     provider = runtime_config.transcription_provider
 
     try:
-        return _run_transcription_provider(
+        return _run_provider_timed(
             provider, video_path, speech_model, source_url, runtime_config
         )
     except ValueError:
@@ -692,9 +692,42 @@ def get_video_transcript(
             error,
             fallback,
         )
-        return _run_transcription_provider(
+        return _run_provider_timed(
             fallback, video_path, speech_model, source_url, runtime_config
         )
+
+
+def local_whisper_available() -> bool:
+    """True when a local Whisper model can run (the slow, CPU-only path)."""
+    return bool(_WHISPER_AVAILABLE)
+
+
+def _run_provider_timed(
+    provider: str,
+    video_path: Path,
+    speech_model: str,
+    source_url: Optional[str],
+    runtime_config,
+) -> str:
+    """Run one provider and log how long it took.
+
+    Without this, "the task is slow" is unattributable: local Whisper and Groq
+    look identical in the log except for the elapsed time.
+    """
+    started = time.perf_counter()
+    transcript = _run_transcription_provider(
+        provider, video_path, speech_model, source_url, runtime_config
+    )
+    elapsed = time.perf_counter() - started
+    if provider == "whisper":
+        logger.warning(
+            "[transcription] local Whisper took %.1fs - this is the slow path. "
+            "A Groq key (GROQ_API_KEY) transcribes the same audio roughly 100x faster.",
+            elapsed,
+        )
+    else:
+        logger.info("[transcription] %s took %.1fs", provider, elapsed)
+    return transcript
 
 
 def _run_transcription_provider(

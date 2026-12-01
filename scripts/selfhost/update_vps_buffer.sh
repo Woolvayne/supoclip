@@ -722,14 +722,27 @@ export FX_DENO_BIN=/usr/local/bin/deno
 export FX_LIBRARY_DIR=/opt/supoclip/backend/fx_library
 
 # Groq's hosted Whisper is the default transcriber: the free plan covers 8 h of
-# audio per day, and long sources are chunked under the 25 MB upload cap. Without
-# a GROQ_API_KEY the provider falls back to the local Whisper model below.
+# audio per day, and long sources are chunked under the 25 MB upload cap.
+#
+# Only pin the provider when this script can actually see a key. Writing
+# "whisper" as a default was the reason a Groq key stored in the admin settings
+# (or entered later in the UI) never took effect: the env var won, and every
+# video was transcribed on the CPU - minutes per video instead of seconds.
 if [[ -n "${GROQ_KEY:-}" ]]; then
   # Ein vorhandener Groq-Key gewinnt: die Transkription laeuft dann in der Cloud
   # statt minutenlang lokal, auch wenn eine alte Zuweisung noch "whisper" sagt.
   export TRANSCRIPTION_PROVIDER=groq
+  echo "==> Transkription: groq (Key gefunden, Cloud)."
+elif [[ "${TRANSCRIPTION_PROVIDER:-}" == "whisper" && -z "${SUPOCLIP_FORCE_LOCAL_WHISPER:-}" ]]; then
+  # Alte Installationen tragen hier noch das fruehere "whisper"-Default. Ohne
+  # ausdrueckliches Opt-in wird es entfernt, damit das Backend selbst entscheidet
+  # (Standard: groq, inkl. Key aus den Admin-Einstellungen).
+  unset TRANSCRIPTION_PROVIDER
+  echo "==> Transkription: automatisch (groq, falls ein Key hinterlegt ist)."
+elif [[ -n "${TRANSCRIPTION_PROVIDER:-}" ]]; then
+  echo "==> Transkription: ${TRANSCRIPTION_PROVIDER} (aus der Konfiguration)."
 else
-  export TRANSCRIPTION_PROVIDER="${TRANSCRIPTION_PROVIDER:-whisper}"
+  echo "==> Transkription: automatisch (groq, falls ein Key hinterlegt ist)."
 fi
 export TRANSCRIPTION_FALLBACK_PROVIDER="${TRANSCRIPTION_FALLBACK_PROVIDER:-whisper}"
 export GROQ_API_KEY="${GROQ_KEY:-${GROQ_API_KEY:-}}"

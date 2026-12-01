@@ -603,6 +603,170 @@ class AutoClipWorkflow(Base):
     )
 
 
+class AutopilotSetting(Base):
+    """The hourly autopilot: popular videos from channels/languages, one post per hour.
+
+    One row per workspace (team or personal). ``sources`` is a list of
+    ``{"type": "channel"|"language", "value": "...", "label": "..."}`` entries and
+    is used round-robin, so two channels plus one language alternate
+    channel A -> channel B -> language -> channel A -> …
+    """
+
+    __tablename__ = "autopilot_settings"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_uuid_string
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    team_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("teams.id", ondelete="CASCADE"), nullable=True
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sql_text("false")
+    )
+    sources: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
+    )
+    # How many videos per hour are posted (1 = strictly one per full hour).
+    posts_per_hour: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=sql_text("1")
+    )
+    # How many rendered clips wait in the buffer before more sources are queued.
+    buffer_target: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=2, server_default=sql_text("2")
+    )
+    # Clips published from one source video before the next source takes over.
+    # 1 keeps the rotation strict (channel, language, channel, …).
+    clips_per_video: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=sql_text("1")
+    )
+    # Sources below this length are skipped: Shorts and trailers have nothing to clip.
+    min_source_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=480, server_default=sql_text("480")
+    )
+    max_source_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=10800, server_default=sql_text("10800")
+    )
+    clip_length: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="auto", server_default=sql_text("'auto'")
+    )
+    caption_template: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default=sql_text("'default'")
+    )
+    add_subtitles: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sql_text("true")
+    )
+    source_watermark: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sql_text("true")
+    )
+    target_account_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
+    )
+    timezone: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="Europe/Berlin",
+        server_default=sql_text("'Europe/Berlin'"),
+    )
+    # Which source is next (round-robin index over ``sources``).
+    rotation_index: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    # "2026-11-22T14:00" of the last published hour, so an hour is never doubled.
+    last_published_slot: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    last_published_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_refill_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_tick_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    published_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    skipped_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sql_text("0")
+    )
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        Index("idx_autopilot_settings_user_id", "user_id"),
+        Index("idx_autopilot_settings_team_id", "team_id"),
+        Index("idx_autopilot_settings_enabled", "enabled"),
+    )
+
+
+class AutopilotPick(Base):
+    """One autopilot decision: a discovered popular video and its way to the feed.
+
+    ``status``: ``queued`` (clip task runs) -> ``ready`` (clips rendered, waiting
+    for the next full hour) -> ``published``. ``failed``/``skipped`` are final.
+    """
+
+    __tablename__ = "autopilot_picks"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_uuid_string
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    team_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("teams.id", ondelete="CASCADE"), nullable=True
+    )
+    source_type: Mapped[str] = mapped_column(String(24), nullable=False, default="channel")
+    source_value: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    source_label: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    video_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    channel_title: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    view_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    thumbnail_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    task_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="queued", server_default=sql_text("'queued'")
+    )
+    clip_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
+    )
+    published_clip_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    # Every clip of this video that already went out (a long video can supply
+    # more than one hour when clips_per_video > 1).
+    published_clip_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
+    )
+    published_slot: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    published_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        Index("idx_autopilot_picks_user_id", "user_id"),
+        Index("idx_autopilot_picks_status", "status"),
+        Index("idx_autopilot_picks_video_id", "video_id"),
+    )
+
+
 class WorkLoopBatch(Base):
     """Overnight sequential multi-link batch loop ('Workschleife') with CPU cooldown & auto-posting."""
 

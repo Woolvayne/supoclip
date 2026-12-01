@@ -293,6 +293,19 @@ async def check_auto_clip_workflows(ctx: Dict[str, Any]) -> Dict[str, Any]:
         return await AutoClipService(db).check_new_uploads()
 
 
+async def run_autopilot_tick(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """Cron: one clip per full hour from the most popular sources, 24/7.
+
+    Runs every minute so a full hour is never missed; the service itself guards
+    the hour (``last_published_slot``) and only renders when the buffer is low.
+    """
+    from ..database import AsyncSessionLocal
+    from ..services.autopilot_service import AutopilotService
+
+    async with AsyncSessionLocal() as db:
+        return await AutopilotService(db).tick()
+
+
 async def advance_work_loop_batch(ctx: Dict[str, Any], batch_id: str) -> Dict[str, Any]:
     """Wake a Workschleife right when its CPU cooldown pause finishes."""
     from ..database import AsyncSessionLocal

@@ -19,6 +19,7 @@ export const NAMESPACES = [
   "home",
   "library",
   "workflows",
+  "autopilot",
   "task", "tours",
   "editor",
   "social",

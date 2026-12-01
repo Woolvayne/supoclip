@@ -4,6 +4,10 @@ What changed in SupoClip for people using the product. Newest dates are first.
 
 Add a line here when a pull request changes something a user can see. Use **New**, **Improved**, **Fixed**, or **Under the hood**, describe the change in plain language, and link the pull request. Skip internal-only work, or fold it into one **Under the hood** line. Do not include customer names, email addresses, user IDs, or anything else private.
 
+## 2026-12-03
+
+- **New:** The **Autopilot** tab in the left sidebar clips the most popular videos of your channels and your language and publishes one clip at the top of every hour — 24/7 while it is on. It needs no YouTube API key: the *Popular* tab of a channel and the trending feed of a language are read directly, videos shorter than eight minutes (Shorts, trailers) are skipped, and the sources alternate hour by hour. Rendered clips wait in a buffer, so a full hour never has to wait for a render. `GET /autopilot` shows the next slot, the buffer, the last decisions and any error; `autopilot_settings.last_published_slot` makes sure a restart can never post one hour twice. Details in `docs/autopilot.md`. ([#17](https://github.com/Woolvayne/supoclip/pull/17))
+
 ## 2026-12-02
 
 - **Fixed:** Videos are no longer transcribed on the CPU when a Groq key is configured. The self-host launcher used to write `TRANSCRIPTION_PROVIDER=whisper` whenever it did not find a key in its own environment, which silently overrode a key stored in Admin -> Runtime settings - so every video was transcribed locally and took minutes instead of seconds. The launcher now leaves the provider unset unless a key is visible, and the green start screen shows the transcriber that is really active: `groq (schnell)` in green, or `LOKAL WHISPER (langsam!)` in red with a hint where to store the free key. With `SUPOCLIP_FORCE_LOCAL_WHISPER=1` the old behaviour stays available on purpose. ([#16](https://github.com/Woolvayne/supoclip/pull/16))

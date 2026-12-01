@@ -36,6 +36,7 @@ from .tasks import (  # noqa: E402
     check_auto_clip_workflows,
     dispatch_scheduled_social_posts,
     refresh_social_metrics,
+    run_autopilot_tick,
 )
 
 configure_logging()
@@ -80,6 +81,10 @@ class CronWorkerSettings:
             second=25,
             timeout=1200,
         ),
+        # Autopilot: posts exactly one clip per full hour while it is enabled.
+        # Every-minute ticks let the :00 slot fire on time even on a busy worker,
+        # and the per-hour slot guard makes extra ticks harmless.
+        scheduled(run_autopilot_tick, second=5, timeout=1800),
         # Off unless CANCELLATION_REVIEWS_ENABLED; a run handles at most three reviews.
         scheduled(process_cancellation_reviews, second=30, timeout=1800),
         # Retries feedback webhook deliveries the API's first attempt didn't send.

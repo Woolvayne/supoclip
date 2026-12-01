@@ -1336,17 +1336,25 @@ class VideoService:
         stores the ready plan in ``segment["edit_fx"]``. The synchronous batch
         renderer only consumes it.
         """
-        if fx_jobs:
-            with tempfile.TemporaryDirectory(prefix="supoclip_fx_") as fx_scratch:
-                return await VideoService._create_video_clips(
-                    video_path, segments, font_family, font_size, font_color, caption_template, output_format,
-                    add_subtitles, cleanup_settings, max_short_side, max_clip_seconds, include_broll,
-                    fx_jobs, Path(fx_scratch),
-                )
-        return await VideoService._create_video_clips(
-            video_path, segments, font_family, font_size, font_color, caption_template, output_format,
-            add_subtitles, cleanup_settings, max_short_side, max_clip_seconds, include_broll, None, None,
-        )
+        render_started = time.perf_counter()
+        try:
+            if fx_jobs:
+                with tempfile.TemporaryDirectory(prefix="supoclip_fx_") as fx_scratch:
+                    return await VideoService._create_video_clips(
+                        video_path, segments, font_family, font_size, font_color, caption_template, output_format,
+                        add_subtitles, cleanup_settings, max_short_side, max_clip_seconds, include_broll,
+                        fx_jobs, Path(fx_scratch),
+                    )
+            return await VideoService._create_video_clips(
+                video_path, segments, font_family, font_size, font_color, caption_template, output_format,
+                add_subtitles, cleanup_settings, max_short_side, max_clip_seconds, include_broll, None, None,
+            )
+        finally:
+            # Rendering is the other half of "it takes so long"; name it in the log.
+            logger.info(
+                "[stage] render %d clip(s) took %.1fs (format=%s, subtitles=%s)",
+                len(segments), time.perf_counter() - render_started, output_format, add_subtitles,
+            )
 
     @staticmethod
     async def _create_video_clips(
@@ -2256,6 +2264,8 @@ class VideoService:
                 and getattr(runtime_config, "transcription_provider", "assemblyai") != "youtube_captions"
                 and not (load_cached_transcript_data(video_path) or {}).get("words")
             )
+            transcript_started = time.perf_counter()
+            transcript_was_generated = not transcript or needs_word_timings
             if not transcript or needs_word_timings:
                 transcript = await VideoService.generate_transcript(
                     video_path,
@@ -2283,6 +2293,13 @@ class VideoService:
             except Exception:
                 logger.warning("Source word timings retained locally for upload retry")
             await run_in_thread(persist_cache_sidecar, video_path)
+            logger.info(
+                "[task %s] transcript stage %.1fs (%s, provider=%s)",
+                task_id or "-",
+                time.perf_counter() - transcript_started,
+                "generated" if transcript_was_generated else "cache",
+                getattr(runtime_config, "transcription_provider", "unknown"),
+            )
 
             workflow = workflow_spec.workflow if workflow_spec is not None else "highlights"
             workflow_result: Optional[WorkflowResult] = None
@@ -2291,6 +2308,7 @@ class VideoService:
             if workflow == "highlights":
                 instructions = workflow_spec.options.instructions if workflow_spec is not None else ""
                 requested_clips = workflow_spec.setting("max_clips") if workflow_spec is not None else None
+                analysis_started = time.perf_counter()
                 relevant_parts, segments_json, clip_limit, final_plan = await VideoService._select_highlight_segments(
                     video_path=video_path,
                     transcript=transcript,
@@ -2306,6 +2324,10 @@ class VideoService:
                     save_checkpoint=save_checkpoint,
                     **({"instructions": instructions} if instructions else {}),
                     **({"max_clips": requested_clips} if requested_clips is not None else {}),
+                )
+                logger.info(
+                    "[task %s] analysis stage %.1fs (%d clip(s) planned, final_plan=%s)",
+                    task_id or "-", time.perf_counter() - analysis_started, len(segments_json), final_plan,
                 )
             else:
                 if should_cancel and await should_cancel():

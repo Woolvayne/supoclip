@@ -141,7 +141,16 @@ first, then `GROQ_KEY`, `GROQ_API_TOKEN` and `GROQ_TOKEN`, then
 stored in Admin -> Runtime settings. The self-host script also recovers a
 `gsk_...` key from `.secrets.env`, `backend/.env` or `run_supervisor.sh`, so a
 previous entry keeps working. Startup logs one line with the active provider,
-fallback and whether a Groq key was found.
+fallback and whether a Groq key was found, and `GET /health/transcription`
+reports the same state as JSON - `provider`, `fallback`, `groq_key` (true/false,
+never the key itself) and `slow`, which is true while local Whisper is in use.
+The self-host launcher prints that line at the end of every update and turns it
+red instead of green when transcription still runs on the CPU.
+
+The launcher no longer writes `TRANSCRIPTION_PROVIDER=whisper` when it cannot
+find a key in the environment: it leaves the variable unset so the backend can
+use a key that is stored in Admin -> Runtime settings. To pin local Whisper on
+purpose, set `SUPOCLIP_FORCE_LOCAL_WHISPER=1` next to `TRANSCRIPTION_PROVIDER=whisper`.
 
 `TRANSCRIPTION_FALLBACK_PROVIDER` decides what happens when Groq runs out of
 quota or returns an error: `whisper` (default) transcribes locally, `assemblyai`

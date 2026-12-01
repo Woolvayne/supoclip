@@ -360,6 +360,35 @@ def create_app(
                 content={"status": "unhealthy", "database": "disconnected"},
             )
 
+    @app.get("/health/transcription")
+    async def check_transcription_health():
+        """Which transcriber this process really uses. Never returns a key."""
+        from .media.transcription import local_whisper_available
+
+        config = get_config()
+        provider = config.transcription_provider
+        groq_key = bool(getattr(config, "groq_api_key", None))
+        slow = provider == "whisper"
+        hint = None
+        if slow:
+            hint = (
+                "Local Whisper runs on the CPU and takes about as long as the video. "
+                "Store a free Groq key (GROQ_API_KEY, no credit card) in .secrets.env or "
+                "in Settings -> admin runtime settings to transcribe roughly 100x faster."
+                if not groq_key
+                else "Groq is configured but this process still uses local Whisper; check TRANSCRIPTION_PROVIDER."
+            )
+        return {
+            "status": "healthy",
+            "provider": provider,
+            "fallback": config.transcription_fallback_provider,
+            "groq_key": groq_key,
+            "groq_model": getattr(config, "groq_transcription_model", None),
+            "local_whisper": local_whisper_available(),
+            "slow": slow,
+            "hint": hint,
+        }
+
     @app.get("/health/redis")
     async def check_redis_health():
         """Check Redis connectivity."""

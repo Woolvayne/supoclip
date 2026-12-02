@@ -511,3 +511,45 @@ def test_no_groq_key_anywhere_keeps_assemblyai_working(monkeypatch):
 
     assert config.groq_api_key is None
     assert config.transcription_provider == "assemblyai"
+
+
+class TestStoredKeyBeatsTheLegacyWhisperDefault:
+    """A key in Admin -> Runtime settings must not be overruled by the launcher.
+
+    The pre-2026-12 self-host script exported ``TRANSCRIPTION_PROVIDER=whisper``
+    when it could not see a key itself. The backend then transcribed on the CPU
+    even though a key was stored in the settings, which looks like a broken key.
+    """
+
+    def _config(self, monkeypatch, *, admin_key: str | None, force_local: bool = False):
+        isolate_groq_env(monkeypatch)
+        monkeypatch.setenv("TRANSCRIPTION_PROVIDER", "whisper")
+        if force_local:
+            monkeypatch.setenv("SUPOCLIP_FORCE_LOCAL_WHISPER", "1")
+        else:
+            monkeypatch.delenv("SUPOCLIP_FORCE_LOCAL_WHISPER", raising=False)
+        calls: dict[str, str | None] = {}
+
+        def fake_cached(name: str):
+            calls[name] = admin_key
+            return admin_key if name == "GROQ_API_KEY" else None
+
+        monkeypatch.setattr("src.config.get_cached_setting", fake_cached)
+        monkeypatch.setattr("src.config.setting_prefers_admin", lambda name: False)
+        return Config()
+
+    def test_admin_key_switches_the_stored_whisper_default_to_groq(self, monkeypatch):
+        config = self._config(monkeypatch, admin_key="gsk-from-admin")
+
+        assert config.transcription_provider == "groq"
+        assert config.groq_api_key == "gsk-from-admin"
+
+    def test_local_whisper_stays_when_the_operator_asks_for_it(self, monkeypatch):
+        config = self._config(monkeypatch, admin_key="gsk-from-admin", force_local=True)
+
+        assert config.transcription_provider == "whisper"
+
+    def test_without_a_stored_key_the_launcher_default_is_kept(self, monkeypatch):
+        config = self._config(monkeypatch, admin_key=None)
+
+        assert config.transcription_provider == "whisper"

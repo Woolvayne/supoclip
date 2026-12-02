@@ -152,6 +152,12 @@ find a key in the environment: it leaves the variable unset so the backend can
 use a key that is stored in Admin -> Runtime settings. To pin local Whisper on
 purpose, set `SUPOCLIP_FORCE_LOCAL_WHISPER=1` next to `TRANSCRIPTION_PROVIDER=whisper`.
 
+A key stored in Admin -> Runtime settings also wins over a stale
+`TRANSCRIPTION_PROVIDER=whisper` that an older launcher left in the service
+environment: the backend logs `Ignoring TRANSCRIPTION_PROVIDER=whisper from the
+environment: a Groq key is stored in the admin settings` and transcribes through
+Groq. `SUPOCLIP_FORCE_LOCAL_WHISPER=1` still keeps it local.
+
 `TRANSCRIPTION_FALLBACK_PROVIDER` decides what happens when Groq runs out of
 quota or returns an error: `whisper` (default) transcribes locally, `assemblyai`
 uses your AssemblyAI credits, and `none` fails the task instead. AssemblyAI and

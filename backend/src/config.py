@@ -1,8 +1,11 @@
 from dotenv import load_dotenv
+import logging
 import math
 import os
 
 from .runtime_settings import get_cached_setting, setting_prefers_admin
+
+logger = logging.getLogger(__name__)
 
 load_dotenv()
 
@@ -26,7 +29,7 @@ class Config:
         self.groq_api_key = self._resolve_groq_api_key()
         self.assembly_ai_api_key = self._get_runtime_setting("ASSEMBLY_AI_API_KEY")
         self.transcription_provider = self._resolve_transcription_provider(
-            os.getenv("TRANSCRIPTION_PROVIDER"),
+            self._requested_transcription_provider(),
             groq_api_key=self.groq_api_key,
             assembly_ai_api_key=self.assembly_ai_api_key,
         )
@@ -587,6 +590,32 @@ class Config:
         if normalized in ("groq", "whisper", "assemblyai", "youtube_captions"):
             return normalized
         return "groq"
+
+    @staticmethod
+    def _requested_transcription_provider() -> str | None:
+        """``TRANSCRIPTION_PROVIDER``, minus one trap from older installs.
+
+        The self-host launcher used to write ``TRANSCRIPTION_PROVIDER=whisper``
+        whenever *it* could not see a Groq key, even though a key was stored in
+        Admin -> Runtime settings. That env var then won over the key and every
+        video was transcribed on the CPU, which looked like "the key does not
+        work". A key stored in the admin settings is an explicit decision, so it
+        wins over that inherited default; ``SUPOCLIP_FORCE_LOCAL_WHISPER=1`` (or
+        deleting the key) keeps local Whisper on purpose.
+        """
+        requested = (os.getenv("TRANSCRIPTION_PROVIDER") or "").strip()
+        if requested.lower() != "whisper":
+            return requested or None
+        if os.getenv("SUPOCLIP_FORCE_LOCAL_WHISPER"):
+            return requested
+        if get_cached_setting("GROQ_API_KEY"):
+            logger.warning(
+                "Ignoring TRANSCRIPTION_PROVIDER=whisper from the environment: a Groq key "
+                "is stored in the admin settings. Set SUPOCLIP_FORCE_LOCAL_WHISPER=1 to "
+                "transcribe locally on purpose."
+            )
+            return None
+        return requested
 
     def _resolve_groq_api_key(self) -> str | None:
         """Find a Groq key wherever the deployment already stored one.

@@ -2242,8 +2242,20 @@ class VideoService:
             if should_cancel and await should_cancel():
                 raise Exception("Task cancelled")
 
+            # Which transcriber will actually run, in plain words. The task page
+            # shows this while the video is processed and keeps it afterwards.
+            transcription_provider = getattr(runtime_config, "transcription_provider", "unknown")
+            transcription_label = {
+                "groq": "Groq (cloud)",
+                "whisper": "Whisper (local)",
+                "assemblyai": "AssemblyAI",
+                "youtube_captions": "YouTube captions",
+            }.get(transcription_provider, str(transcription_provider))
+
             if progress_callback:
-                await progress_callback(30, "Generating transcript...", "processing")
+                await progress_callback(
+                    30, f"Transcribing with {transcription_label}...", "processing"
+                )
 
             transcript = checkpoint.get("transcript") or cached_transcript
             transcript_data = checkpoint.get("transcript_data")
@@ -2300,6 +2312,28 @@ class VideoService:
                 "generated" if transcript_was_generated else "cache",
                 getattr(runtime_config, "transcription_provider", "unknown"),
             )
+
+            transcript_seconds = round(time.perf_counter() - transcript_started, 2)
+            transcription_info = {
+                "provider": str(transcription_provider),
+                "label": transcription_label,
+                "model": (
+                    getattr(runtime_config, "groq_transcription_model", None)
+                    if transcription_provider == "groq"
+                    else None
+                ),
+                "seconds": transcript_seconds,
+                "cached": not transcript_was_generated,
+                "key_source": getattr(runtime_config, "groq_api_key_source", None),
+                "chars": len(transcript or ""),
+            }
+            if progress_callback:
+                cached_note = " (cached)" if not transcript_was_generated else ""
+                await progress_callback(
+                    40,
+                    f"Transcript ready: {transcription_label}, {transcript_seconds:.1f}s{cached_note}",
+                    "processing",
+                )
 
             workflow = workflow_spec.workflow if workflow_spec is not None else "highlights"
             workflow_result: Optional[WorkflowResult] = None
@@ -2522,6 +2556,7 @@ class VideoService:
                     "summary": workflow_final["summary"],
                     "key_topics": workflow_final["key_topics"],
                     "transcript": transcript,
+                    "transcription": transcription_info,
                     "analysis_json": workflow_final["analysis_json"],
                     "workflow_plan": workflow_plan,
                     "workflow_plan_restored": restored_plan,
@@ -2539,6 +2574,7 @@ class VideoService:
                 "summary": relevant_parts.summary if relevant_parts else None,
                 "key_topics": relevant_parts.key_topics if relevant_parts else None,
                 "transcript": transcript,
+                "transcription": transcription_info,
                 "analysis_json": json.dumps(
                     {
                         "summary": relevant_parts.summary if relevant_parts else None,

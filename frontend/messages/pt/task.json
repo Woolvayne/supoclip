@@ -310,5 +310,15 @@
   "sourceCreditBadge": "Credit: {channel}",
   "sourceCreditTooltip": "Marca d'água \"Credit: {channel}\" ativa nos clipes e legendas sociais",
   "copyPublicMp4Url": "Copiar URL MP4 HTTPS pública",
-  "copiedPublicMp4Url": "URL MP4 HTTPS pública copiada!"
+  "copiedPublicMp4Url": "URL MP4 HTTPS pública copiada!",
+  "transcription": {
+    "providers": {
+      "groq": "Groq (nuvem)",
+      "whisper": "Whisper (local)",
+      "assemblyai": "AssemblyAI",
+      "youtubeCaptions": "Legendas do YouTube"
+    },
+    "cached": "(cache)",
+    "tooltip": "Transcrito com {provider} em {seconds} · {chars} caracteres"
+  }
 }

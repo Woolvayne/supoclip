@@ -2,6 +2,8 @@ from dotenv import load_dotenv
 import logging
 import math
 import os
+import re
+from typing import Optional
 
 from .runtime_settings import get_cached_setting, setting_prefers_admin
 
@@ -608,12 +610,16 @@ class Config:
             return requested or None
         if os.getenv("SUPOCLIP_FORCE_LOCAL_WHISPER"):
             return requested
-        if get_cached_setting("GROQ_API_KEY"):
-            logger.warning(
-                "Ignoring TRANSCRIPTION_PROVIDER=whisper from the environment: a Groq key "
-                "is stored in the admin settings. Set SUPOCLIP_FORCE_LOCAL_WHISPER=1 to "
-                "transcribe locally on purpose."
-            )
+        if get_cached_setting("GROQ_API_KEY") or read_groq_key_file():
+            global _warned_whisper_override
+            if not _warned_whisper_override:
+                _warned_whisper_override = True
+                logger.warning(
+                    "Ignoring TRANSCRIPTION_PROVIDER=whisper from the environment: a Groq "
+                    "key is stored (admin settings or %s). Set SUPOCLIP_FORCE_LOCAL_WHISPER=1 "
+                    "to transcribe locally on purpose.",
+                    DEFAULT_GROQ_KEY_FILE,
+                )
             return None
         return requested
 
@@ -626,14 +632,22 @@ class Config:
         for name in ("GROQ_API_KEY", "GROQ_KEY", "GROQ_API_TOKEN", "GROQ_TOKEN"):
             value = self._get_runtime_setting(name)
             if value:
+                self.groq_api_key_source = "environment" if os.getenv(name) else "admin"
                 return value
+        # The self-host key file (written by the GroqKey-setzen.bat helper).
+        file_key = read_groq_key_file()
+        if file_key:
+            self.groq_api_key_source = "key_file"
+            return file_key
         # Groq is also reachable through the OpenAI-compatible endpoint; reuse
         # that key when the configured base URL points at Groq.
         base_url = (self._get_optional_env("OPENAI_BASE_URL") or "").lower()
         if "groq.com" in base_url:
             openai_key = self._get_runtime_setting("OPENAI_API_KEY")
             if openai_key:
+                self.groq_api_key_source = "openai_compatible"
                 return openai_key
+        self.groq_api_key_source = None
         return None
 
     @classmethod
@@ -720,6 +734,33 @@ class Config:
         if self.openrouter_api_key:
             return "openrouter:anthropic/claude-sonnet-5.5"
         return "google-gla:gemini-3-flash-preview"
+
+
+# A key file written by `scripts/selfhost/GroqKey-setzen.bat`. It lives outside
+# the checkout, so an update cannot delete it, and it needs no restart: the
+# worker builds its Config per task. Override with GROQ_API_KEY_FILE (Docker).
+DEFAULT_GROQ_KEY_FILE = "/var/lib/supoclip/groq.key"
+_GROQ_KEY_RE = re.compile(r"gsk_[A-Za-z0-9_-]{20,}")
+_warned_whisper_override = False
+
+
+def read_groq_key_file() -> Optional[str]:
+    """Return the key from the key file, or None when there is none.
+
+    Accepts a bare ``gsk_...`` line as well as ``GROQ_API_KEY=gsk_...``, so a
+    hand-written file works too. Anything unreadable is ignored: a broken file
+    must never take transcription down.
+    """
+    path = (os.getenv("GROQ_API_KEY_FILE") or DEFAULT_GROQ_KEY_FILE).strip()
+    if not path:
+        return None
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            content = handle.read(4096)
+    except OSError:
+        return None
+    match = _GROQ_KEY_RE.search(content)
+    return match.group(0) if match else None
 
 
 def get_config() -> Config:

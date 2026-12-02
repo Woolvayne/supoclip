@@ -553,3 +553,47 @@ class TestStoredKeyBeatsTheLegacyWhisperDefault:
         config = self._config(monkeypatch, admin_key=None)
 
         assert config.transcription_provider == "whisper"
+
+
+class TestGroqKeyFile:
+    """`GroqKey-setzen.bat` writes the key to a file outside the checkout."""
+
+    def _config(self, monkeypatch, tmp_path, content: str | None, provider_env: str | None = None):
+        isolate_groq_env(monkeypatch)
+        key_file = tmp_path / "groq.key"
+        if content is not None:
+            key_file.write_text(content, encoding="utf-8")
+        monkeypatch.setenv("GROQ_API_KEY_FILE", str(key_file))
+        monkeypatch.delenv("SUPOCLIP_FORCE_LOCAL_WHISPER", raising=False)
+        if provider_env is None:
+            monkeypatch.delenv("TRANSCRIPTION_PROVIDER", raising=False)
+        else:
+            monkeypatch.setenv("TRANSCRIPTION_PROVIDER", provider_env)
+        monkeypatch.setattr("src.config.get_cached_setting", lambda name: None)
+        monkeypatch.setattr("src.config.setting_prefers_admin", lambda name: False)
+        return Config()
+
+    def test_key_file_is_used_and_reported_as_the_source(self, monkeypatch, tmp_path):
+        config = self._config(monkeypatch, tmp_path, "gsk_from_the_key_file_0123456789\n")
+
+        assert config.groq_api_key == "gsk_from_the_key_file_0123456789"
+        assert config.groq_api_key_source == "key_file"
+        assert config.transcription_provider == "groq"
+
+    def test_assignment_syntax_and_quotes_are_tolerated(self, monkeypatch, tmp_path):
+        config = self._config(
+            monkeypatch, tmp_path, 'GROQ_API_KEY="gsk_quoted_key_0123456789abcdef"\n'
+        )
+
+        assert config.groq_api_key == "gsk_quoted_key_0123456789abcdef"
+
+    def test_key_file_beats_the_legacy_whisper_default(self, monkeypatch, tmp_path):
+        config = self._config(
+            monkeypatch, tmp_path, "gsk_from_the_key_file_0123456789\n", provider_env="whisper"
+        )
+
+        assert config.transcription_provider == "groq"
+
+    def test_missing_or_junk_file_changes_nothing(self, monkeypatch, tmp_path):
+        assert self._config(monkeypatch, tmp_path, None).groq_api_key is None
+        assert self._config(monkeypatch, tmp_path, "not a key\n").groq_api_key is None

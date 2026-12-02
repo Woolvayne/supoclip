@@ -8,6 +8,11 @@ __pycache__
 logs/
 temp/
 .env
+# Self-host secret files (Groq/OpenRouter/DB passwords). Written by
+# scripts/selfhost/update_vps_buffer.sh into the checkout itself, so they must
+# never be committable: .env.* does not match .secrets.env.
+.secrets.env
+.supoclip_secrets_backup.env
 *.m4a
 frontend/e2e/.seed.json
 frontend/playwright-report/

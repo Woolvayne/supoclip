@@ -202,6 +202,9 @@ if [[ -n "${GROQ_KEY:-}" ]]; then
   esac
 fi
 
+HOST_CORES_INFO="$(nproc 2>/dev/null || echo '?')"
+echo "==> CPU: ${HOST_CORES_INFO} Kerne - der Render-Worker nutzt alle bis auf einen reservierten (max 8); bei hoechstens 2 Kernen wird x264 'veryfast' statt 'medium' verwendet."
+
 DETECTED_IP="$(curl -fsSL --max-time 5 https://api.ipify.org 2>/dev/null || curl -fsSL --max-time 5 https://ifconfig.me 2>/dev/null || echo "${PUBLIC_IP:-127.0.0.1}")"
 DETECTED_IP="$(echo "${DETECTED_IP}" | tr -d '[:space:]')"
 if [[ "${DETECTED_IP}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -720,9 +723,25 @@ if [ -f "${STANDALONE_DIR}/frontend/server.js" ]; then
 fi
 PRISMA_SO=$(ls "${STANDALONE_DIR}"/src/generated/prisma/libquery_engine-*.so.node 2>/dev/null | head -n1 || true)
 
+# CPU-Kerne fuer den Worker. Der fruehere Fixwert von 2 hat auf jedem groesseren
+# Server 75 % der Rechenleistung verschenkt - genau das macht "Rendern dauert
+# ewig" aus. Standard: alle Kerne minus einer als Reserve fuer Frontend,
+# Backend, Postgres und Redis (mindestens 1, hoechstens 8). Wer es anders will,
+# setzt SUPOCLIP_MAX_CPU_CORES in .secrets.env.
+HOST_CORES="$(nproc 2>/dev/null || echo 2)"
+case "${HOST_CORES}" in ''|*[!0-9]*) HOST_CORES=2 ;; esac
+(( HOST_CORES < 1 )) && HOST_CORES=1
+DEFAULT_WORKER_CORES=$(( HOST_CORES > 1 ? HOST_CORES - 1 : 1 ))
+(( DEFAULT_WORKER_CORES > 8 )) && DEFAULT_WORKER_CORES=8
+MAX_CORES="${SUPOCLIP_MAX_CPU_CORES:-${DEFAULT_WORKER_CORES}}"
+case "${MAX_CORES}" in ''|*[!0-9]*) MAX_CORES="${DEFAULT_WORKER_CORES}" ;; esac
+(( MAX_CORES < 1 )) && MAX_CORES=1
+(( MAX_CORES > HOST_CORES )) && MAX_CORES="${HOST_CORES}"
+WORKER_CORE_LIST="0-$(( MAX_CORES - 1 ))"
+
 WORKER_LIMIT_PREFIX=()
-if command -v taskset >/dev/null 2>&1 && taskset -c 0,1 true >/dev/null 2>&1; then
-  WORKER_LIMIT_PREFIX+=(taskset -c 0,1)
+if command -v taskset >/dev/null 2>&1 && taskset -c "${WORKER_CORE_LIST}" true >/dev/null 2>&1; then
+  WORKER_LIMIT_PREFIX+=(taskset -c "${WORKER_CORE_LIST}")
 fi
 if command -v nice >/dev/null 2>&1 && nice -n 10 true >/dev/null 2>&1; then
   WORKER_LIMIT_PREFIX+=(nice -n 10)
@@ -738,13 +757,29 @@ export NEXT_TELEMETRY_DISABLED=1
 export PYTHONPATH=/opt/supoclip/backend
 export PYTHONUNBUFFERED=1
 
-export SUPOCLIP_MAX_CPU_CORES=2
-export OMP_NUM_THREADS=2
-export MKL_NUM_THREADS=2
-export OPENBLAS_NUM_THREADS=2
-export VECLIB_MAXIMUM_THREADS=2
-export NUMEXPR_NUM_THREADS=2
-export TORCH_NUM_THREADS=2
+export SUPOCLIP_MAX_CPU_CORES="${MAX_CORES}"
+export OMP_NUM_THREADS="${MAX_CORES}"
+export MKL_NUM_THREADS="${MAX_CORES}"
+export OPENBLAS_NUM_THREADS="${MAX_CORES}"
+export VECLIB_MAXIMUM_THREADS="${MAX_CORES}"
+export NUMEXPR_NUM_THREADS="${MAX_CORES}"
+export TORCH_NUM_THREADS="${MAX_CORES}"
+
+# x264-Preset: "medium" (Standard, beste Qualitaet pro Dateigroesse) kostet auf
+# zwei Kernen ein Vielfaches der Renderzeit. Auf kleinen Maschinen daher
+# "veryfast" mit CRF 20 - sichtbar gleichwertig, aber deutlich schneller.
+# Ueberschreibbar mit SUPOCLIP_X264_PRESET / SUPOCLIP_FINAL_CRF in .secrets.env.
+if [[ -z "${SUPOCLIP_X264_PRESET:-}" ]]; then
+  if (( MAX_CORES <= 2 )); then
+    SUPOCLIP_X264_PRESET="veryfast"
+    SUPOCLIP_FINAL_CRF="${SUPOCLIP_FINAL_CRF:-20}"
+  else
+    SUPOCLIP_X264_PRESET="medium"
+  fi
+fi
+export SUPOCLIP_X264_PRESET
+export SUPOCLIP_FINAL_CRF="${SUPOCLIP_FINAL_CRF:-19}"
+echo "==> CPU: ${HOST_CORES} Kerne gefunden, Worker nutzt ${MAX_CORES} (${WORKER_CORE_LIST}), x264-Preset: ${SUPOCLIP_X264_PRESET} (CRF ${SUPOCLIP_FINAL_CRF})."
 
 export DENO_DIR=/var/cache/supoclip-deno
 export FX_RUNTIME="${FX_MODE:-off}"

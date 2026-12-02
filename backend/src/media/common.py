@@ -6,6 +6,8 @@ from typing import List, Dict, Any, Tuple, Optional
 
 import logging
 
+import os
+
 import numpy as np
 
 from concurrent.futures import ThreadPoolExecutor
@@ -155,9 +157,26 @@ ANALYSIS_UTTERANCE_SPLIT_THRESHOLD_WORDS = 80
 
 _WHISPER_MODEL_CACHE: Dict[str, Any] = {}
 
-FINAL_VIDEO_CRF = 19
+def _int_env(name: str, default: int, minimum: int, maximum: int) -> int:
+    """Read an env override for a rendering constant, clamped and fail-safe."""
 
-FINAL_VIDEO_PRESET = "medium"
+    try:
+        value = int(str(os.getenv(name, "")).strip())
+    except (TypeError, ValueError):
+        return default
+
+    return max(minimum, min(maximum, value))
+
+
+# x264 speed/quality knobs. "medium" at CRF 19 is the quality default, but on a
+# self-hosted CPU-only box it is the single slowest part of the pipeline: a
+# 60-second clip takes minutes on two cores. SUPOCLIP_X264_PRESET and
+# SUPOCLIP_FINAL_CRF let the launcher pick a faster preset on small machines
+# without touching the code (the supervisor sets "veryfast" when two cores are
+# all the box has).
+FINAL_VIDEO_CRF = _int_env("SUPOCLIP_FINAL_CRF", 19, 14, 32)
+
+FINAL_VIDEO_PRESET = (os.getenv("SUPOCLIP_X264_PRESET", "").strip() or "medium")
 
 INTERMEDIATE_CRF = 16
 

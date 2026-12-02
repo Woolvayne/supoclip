@@ -4,6 +4,12 @@ What changed in SupoClip for people using the product. Newest dates are first.
 
 Add a line here when a pull request changes something a user can see. Use **New**, **Improved**, **Fixed**, or **Under the hood**, describe the change in plain language, and link the pull request. Skip internal-only work, or fold it into one **Under the hood** line. Do not include customer names, email addresses, user IDs, or anything else private.
 
+## 2026-12-07
+
+- **Fixed:** Der Key aus `GroqKey-setzen.bat` kommt jetzt auch dort an, wo das Backend ihn liest. `/var/lib/supoclip/groq.key` liegt außerhalb des Checkouts, wurde vom Update-Skript aber nicht übernommen — es regenerierte `.secrets.env` ohne `GROQ_KEY`, also lief die Transkription weiter auf der CPU. Das Update-Skript liest die Datei jetzt ein, übernimmt sie in `.secrets.env` und lässt sie gegen einen älteren Key aus der Konfiguration gewinnen (der Key, den man gerade bewusst gesetzt hat, ist der richtige). ([#24](https://github.com/Woolvayne/supoclip/pull/24))
+- **Improved:** Der Start prüft den Groq-Key einmal gegen die Groq-API und sagt es deutlich: `Groq-Key geprueft: gueltig` — oder `[WARNUNG] Groq lehnt den Key ab (HTTP 401)` mit Hinweis auf einen neuen Key. Ein abgelehnter Key war bisher unsichtbar und führte nur dazu, dass jedes Video minutenlang lokal transkribiert wurde. ([#24](https://github.com/Woolvayne/supoclip/pull/24))
+- **Improved:** Das Startfenster schließt sich am Ende nicht mehr von selbst und zeigt die entscheidenden Zeilen (`Transkription: … - Key-Quelle: …`) noch einmal als eigenen Block, bevor es auf einen Tastendruck wartet. ([#23](https://github.com/Woolvayne/supoclip/pull/23))
+
 ## 2026-12-06
 
 - **New:** `scripts/selfhost/GroqKey-setzen.bat` hinterlegt den Groq-Key mit einem Doppelklick (als Administrator) auf der eigenen Maschine: Er landet in `/var/lib/supoclip/groq.key` (`chmod 600`, außerhalb des Git-Checkouts, übersteht jedes Update), das Backend liest ihn bei jedem Task neu — **kein Neustart nötig** — und das Skript fragt danach `/health/transcription` ab und zeigt an, ob wirklich über Groq transkribiert wird. Der Key selbst steht nicht in der Datei, er kommt aus der Zwischenablage. `GET /health/transcription` nennt jetzt zusätzlich `groq_key_source` (`environment`, `admin`, `key_file`), damit sichtbar ist, woher der Key kommt. ([#20](https://github.com/Woolvayne/supoclip/pull/20))

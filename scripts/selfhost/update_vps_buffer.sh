@@ -172,6 +172,36 @@ if [[ -z "${GROQ_KEY:-}" ]]; then
   done
 fi
 
+# Der Key, den GroqKey-setzen.bat schreibt, liegt ausserhalb des Checkouts und
+# ist damit die juengste bewusste Aktion des Nutzers: er gewinnt gegen einen
+# eventuell alten/verbrannten Key aus .secrets.env (falscher Key = 401 = Rueckfall
+# auf lokale Whisper-Transkription, also minutenlang statt sekundenlang).
+GROQ_KEY_FILE_PATH="${GROQ_API_KEY_FILE:-/var/lib/supoclip/groq.key}"
+if [[ -f "${GROQ_KEY_FILE_PATH}" ]]; then
+  FILE_GROQ_KEY="$(grep -Eo 'gsk_[A-Za-z0-9_-]{20,}' "${GROQ_KEY_FILE_PATH}" 2>/dev/null | head -n1 || true)"
+  if [[ -n "${FILE_GROQ_KEY}" && "${FILE_GROQ_KEY}" != "${GROQ_KEY:-}" ]]; then
+    GROQ_KEY="${FILE_GROQ_KEY}"
+    echo "==> Groq-Key aus ${GROQ_KEY_FILE_PATH} uebernommen (Transkription)."
+  fi
+fi
+
+# Ein gespeicherter, aber ungueltiger Key ist die haeufigste Ursache fuer
+# "Transkription dauert immer noch ewig": Groq antwortet 401, das Backend faellt
+# still auf lokale Whisper-Transkription zurueck (Minuten statt Sekunden). Deshalb
+# wird der Key hier einmal gegen die Groq-API geprueft und das Ergebnis deutlich
+# gemeldet.
+GROQ_KEY_STATE="unset"
+if [[ -n "${GROQ_KEY:-}" ]]; then
+  GROQ_HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+    -H "Authorization: Bearer ${GROQ_KEY}" https://api.groq.com/openai/v1/models 2>/dev/null || echo 000)"
+  case "${GROQ_HTTP_CODE}" in
+    200) GROQ_KEY_STATE="valid"; echo "==> Groq-Key geprueft: gueltig (Transkription in der Cloud)." ;;
+    000|"") GROQ_KEY_STATE="offline"; echo "    [HINWEIS] Groq-API nicht erreichbar - Key ungeprueft." ;;
+    401|403) GROQ_KEY_STATE="invalid"; echo "    [WARNUNG] Groq lehnt den Key ab (HTTP ${GROQ_HTTP_CODE}) - es wird LOKAL und langsam transkribiert."; echo "              Neuen Key: https://console.groq.com/keys  -  dann GroqKey-setzen.bat doppelklicken." ;;
+    *) GROQ_KEY_STATE="http_${GROQ_HTTP_CODE}"; echo "    [HINWEIS] Groq antwortet mit HTTP ${GROQ_HTTP_CODE} - Key ungeprueft." ;;
+  esac
+fi
+
 DETECTED_IP="$(curl -fsSL --max-time 5 https://api.ipify.org 2>/dev/null || curl -fsSL --max-time 5 https://ifconfig.me 2>/dev/null || echo "${PUBLIC_IP:-127.0.0.1}")"
 DETECTED_IP="$(echo "${DETECTED_IP}" | tr -d '[:space:]')"
 if [[ "${DETECTED_IP}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

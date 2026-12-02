@@ -4,6 +4,10 @@ What changed in SupoClip for people using the product. Newest dates are first.
 
 Add a line here when a pull request changes something a user can see. Use **New**, **Improved**, **Fixed**, or **Under the hood**, describe the change in plain language, and link the pull request. Skip internal-only work, or fold it into one **Under the hood** line. Do not include customer names, email addresses, user IDs, or anything else private.
 
+## 2026-12-05
+
+- **Fixed:** A Groq key entered under *Admin → Runtime settings* is now actually used. An older self-host launcher exported `TRANSCRIPTION_PROVIDER=whisper` whenever it could not see a key in its own environment; that variable beat the stored key, so transcription stayed on the local CPU and the key looked broken. With a key in the admin settings the backend now ignores that inherited default and logs why; `SUPOCLIP_FORCE_LOCAL_WHISPER=1` still pins local Whisper on purpose. ([#19](https://github.com/Woolvayne/supoclip/pull/19))
+
 ## 2026-12-04
 
 - **Fixed:** The self-host secret file `.secrets.env` — which holds the Groq key, the OpenRouter key and the database password — can no longer be committed by accident. `.gitignore` covered `.env` and `.env.*`, but not `.secrets.env`, so the file the update script writes into the checkout was invisible to `git status`'s ignore rules and would have landed in the repository on the next `git add -A`. ([#18](https://github.com/Woolvayne/supoclip/pull/18))

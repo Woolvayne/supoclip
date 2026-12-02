@@ -4,6 +4,10 @@ What changed in SupoClip for people using the product. Newest dates are first.
 
 Add a line here when a pull request changes something a user can see. Use **New**, **Improved**, **Fixed**, or **Under the hood**, describe the change in plain language, and link the pull request. Skip internal-only work, or fold it into one **Under the hood** line. Do not include customer names, email addresses, user IDs, or anything else private.
 
+## 2026-12-04
+
+- **Fixed:** The self-host secret file `.secrets.env` — which holds the Groq key, the OpenRouter key and the database password — can no longer be committed by accident. `.gitignore` covered `.env` and `.env.*`, but not `.secrets.env`, so the file the update script writes into the checkout was invisible to `git status`'s ignore rules and would have landed in the repository on the next `git add -A`. ([#18](https://github.com/Woolvayne/supoclip/pull/18))
+
 ## 2026-12-03
 
 - **New:** The **Autopilot** tab in the left sidebar clips the most popular videos of your channels and your language and publishes one clip at the top of every hour — 24/7 while it is on. It needs no YouTube API key: the *Popular* tab of a channel and the trending feed of a language are read directly, videos shorter than eight minutes (Shorts, trailers) are skipped, and the sources alternate hour by hour. Rendered clips wait in a buffer, so a full hour never has to wait for a render. `GET /autopilot` shows the next slot, the buffer, the last decisions and any error; `autopilot_settings.last_published_slot` makes sure a restart can never post one hour twice. Details in `docs/autopilot.md`. ([#17](https://github.com/Woolvayne/supoclip/pull/17))

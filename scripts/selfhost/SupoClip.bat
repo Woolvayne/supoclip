@@ -2,18 +2,37 @@
 setlocal EnableExtensions
 title SupoClip - Port 1978 Self-Heal und Auto-Updater
 
+rem Wenn die Datei nicht auf C: liegt (Downloads-Laufwerk, Google Drive, Netzwerk),
+rem kann das spaetere Admin-Fenster sie nicht oeffnen -> vorher lokal kopieren.
+set "SELF=%~f0"
+if /i not "%SELF:~0,3%"=="C:\" (
+    copy /y "%SELF%" "%TEMP%\SupoClip_Start.bat" >nul 2>&1
+    if exist "%TEMP%\SupoClip_Start.bat" set "SELF=%TEMP%\SupoClip_Start.bat"
+)
+
 net session >nul 2>&1
 if errorlevel 1 (
     echo Starte SupoClip mit Administrator-Rechten...
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%SELF%' -Verb RunAs"
+    echo.
+    echo Falls sich kein Admin-Fenster oeffnet: UAC-Abfrage wurde abgelehnt,
+    echo oder Windows SmartScreen hat den Start blockiert.
+    echo Rechtsklick auf die Datei - Eigenschaften - "Zulassen"/"Entsperren" setzen.
+    timeout /t 8 >nul
     exit /b
 )
 
 if not exist "C:\SupoClip" mkdir "C:\SupoClip"
 if not exist "C:\SupoClip\logs" mkdir "C:\SupoClip\logs"
+>>"C:\SupoClip\logs\launcher.log" echo [%DATE% %TIME%] Start: "%~f0" User=%USERNAME%
 if /i not "%~f0"=="C:\SupoClip\SupoClip.bat" (
     copy /y "%~f0" "C:\SupoClip\SupoClip.bat" >nul 2>&1
 )
+
+echo.
+echo SupoClip startet - dieses Fenster bitte offen lassen.
+echo Protokoll: C:\SupoClip\logs\launcher.log
+echo.
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$p = '::' + 'B64:'; $b64 = (Get-Content -LiteralPath 'C:\SupoClip\SupoClip.bat' | Where-Object { $_.StartsWith($p) } | ForEach-Object { $_.Substring(6) }) -join ''; [System.IO.File]::WriteAllBytes('C:\SupoClip\supoclip_selfheal.ps1', [System.Convert]::FromBase64String($b64))"
 if errorlevel 1 (
@@ -22,8 +41,19 @@ if errorlevel 1 (
     exit /b 1
 )
 
+set "PS1SIZE=0"
+for %%A in ("C:\SupoClip\supoclip_selfheal.ps1") do set "PS1SIZE=%%~zA"
+if "%PS1SIZE%"=="" set "PS1SIZE=0"
+if %PS1SIZE% LSS 10000 (
+    echo [FEHLER] supoclip_selfheal.ps1 ist nur %PS1SIZE% Bytes gross - die Datei ist beschaedigt.
+    echo Bitte SupoClip.bat neu herunterladen und dabei "Behalten"/"Zulassen" bestaetigen.
+    pause
+    exit /b 1
+)
+
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\SupoClip\supoclip_selfheal.ps1"
 set "SUPOCLIP_RC=%ERRORLEVEL%"
+>>"C:\SupoClip\logs\launcher.log" echo [%DATE% %TIME%] Self-Heal beendet mit Code %SUPOCLIP_RC%
 echo.
 if not "%SUPOCLIP_RC%"=="0" (
     echo [FEHLER] Self-Heal endete mit Code %SUPOCLIP_RC%.

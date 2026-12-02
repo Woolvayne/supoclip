@@ -4,6 +4,10 @@ What changed in SupoClip for people using the product. Newest dates are first.
 
 Add a line here when a pull request changes something a user can see. Use **New**, **Improved**, **Fixed**, or **Under the hood**, describe the change in plain language, and link the pull request. Skip internal-only work, or fold it into one **Under the hood** line. Do not include customer names, email addresses, user IDs, or anything else private.
 
+## 2026-12-06
+
+- **New:** `scripts/selfhost/GroqKey-setzen.bat` hinterlegt den Groq-Key mit einem Doppelklick (als Administrator) auf der eigenen Maschine: Er landet in `/var/lib/supoclip/groq.key` (`chmod 600`, außerhalb des Git-Checkouts, übersteht jedes Update), das Backend liest ihn bei jedem Task neu — **kein Neustart nötig** — und das Skript fragt danach `/health/transcription` ab und zeigt an, ob wirklich über Groq transkribiert wird. Der Key selbst steht nicht in der Datei, er kommt aus der Zwischenablage. `GET /health/transcription` nennt jetzt zusätzlich `groq_key_source` (`environment`, `admin`, `key_file`), damit sichtbar ist, woher der Key kommt. ([#20](https://github.com/Woolvayne/supoclip/pull/20))
+
 ## 2026-12-05
 
 - **Fixed:** A Groq key entered under *Admin → Runtime settings* is now actually used. An older self-host launcher exported `TRANSCRIPTION_PROVIDER=whisper` whenever it could not see a key in its own environment; that variable beat the stored key, so transcription stayed on the local CPU and the key looked broken. With a key in the admin settings the backend now ignores that inherited default and logs why; `SUPOCLIP_FORCE_LOCAL_WHISPER=1` still pins local Whisper on purpose. ([#19](https://github.com/Woolvayne/supoclip/pull/19))

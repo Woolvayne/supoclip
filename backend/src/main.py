@@ -380,11 +380,16 @@ def create_app(
                 if not groq_key
                 else "Groq is configured but this process still uses local Whisper; check TRANSCRIPTION_PROVIDER."
             )
+        from .config import DEFAULT_GROQ_KEY_FILE
+
+        key_source = getattr(config, "groq_api_key_source", None)
         return {
             "status": "healthy",
             "provider": provider,
             "fallback": config.transcription_fallback_provider,
             "groq_key": groq_key,
+            "groq_key_source": key_source,
+            "groq_key_file": DEFAULT_GROQ_KEY_FILE,
             "groq_model": getattr(config, "groq_transcription_model", None),
             "local_whisper": local_whisper_available(),
             "slow": slow,

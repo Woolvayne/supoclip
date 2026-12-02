@@ -152,8 +152,19 @@ find a key in the environment: it leaves the variable unset so the backend can
 use a key that is stored in Admin -> Runtime settings. To pin local Whisper on
 purpose, set `SUPOCLIP_FORCE_LOCAL_WHISPER=1` next to `TRANSCRIPTION_PROVIDER=whisper`.
 
-A key stored in Admin -> Runtime settings also wins over a stale
-`TRANSCRIPTION_PROVIDER=whisper` that an older launcher left in the service
+The easiest way on a Windows/WSL self-host is `scripts/selfhost/GroqKey-setzen.bat`:
+copy the key, double-click the file as admin, and it writes
+`/var/lib/supoclip/groq.key` (`chmod 600`, outside the checkout, survives every
+update), then asks the running backend which provider it now uses. No restart and
+no repository change is needed — the backend reads that file for every task. Set
+`GROQ_API_KEY_FILE` to use a different path (Docker, for example).
+
+Precedence: `GROQ_API_KEY`/`GROQ_KEY` from the environment, then Admin -> Runtime
+settings, then the key file, then `OPENAI_API_KEY` when `OPENAI_BASE_URL` points
+at Groq. `GET /health/transcription` reports the winner as `groq_key_source`.
+
+A key stored in Admin -> Runtime settings or in the key file also wins over a
+stale `TRANSCRIPTION_PROVIDER=whisper` that an older launcher left in the service
 environment: the backend logs `Ignoring TRANSCRIPTION_PROVIDER=whisper from the
 environment: a Groq key is stored in the admin settings` and transcribes through
 Groq. `SUPOCLIP_FORCE_LOCAL_WHISPER=1` still keeps it local.

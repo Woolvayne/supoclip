@@ -3,7 +3,7 @@
 import { removeTaskDrafts } from "@/lib/editor/draft-cache";
 import { CaptionSizeControl } from "@/components/caption-size-control";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useTaskProgress } from "@/hooks/use-task-progress";
@@ -15,6 +15,7 @@ import { downloadAllClips } from "@/lib/clip-archive";
 import { trackClipExport } from "@/lib/clip-export-tracking";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { taskPathFromCreate } from "@/lib/task-create";
+import { parseTranscriptionInfo, transcriptionSecondsLabel } from "@/lib/task-transcription";
 import { Button } from "@/components/ui/button";
 import { PageLoading, PageError } from "@/components/app/page-state";
 import { Input } from "@/components/ui/input";
@@ -50,6 +51,7 @@ import { buildFontOptionsPayload, FONT_TEMPLATE_DEFAULT_VALUE } from "@/lib/font
 import {
   AlertCircle,
   ArrowLeft,
+  AudioLines,
   Check,
   Clapperboard,
   Clock,
@@ -208,6 +210,8 @@ interface TaskDetails extends WorkflowTaskFields {
   include_broll?: boolean;
   share_enabled?: boolean;
   processing_mode?: string | null;
+  /** JSON with stage timings; `transcription` names the transcriber that ran. */
+  stage_timings_json?: string | null;
   output_format?: string | null;
   clip_length?: string | null;
   add_subtitles?: boolean | null;
@@ -272,6 +276,22 @@ export default function TaskPage() {
   const router = useRouter();
   const { data: session } = useSession();
   const [task, setTask] = useState<TaskDetails | null>(null);
+  // Which transcriber ran for this video, and how long it took.
+  const transcription = useMemo(
+    () => parseTranscriptionInfo(task?.stage_timings_json),
+    [task?.stage_timings_json],
+  );
+  // Localised transcriber name; the backend's label is the fallback.
+  const transcriptionLabel = useMemo(() => {
+    if (!transcription) return "";
+    const byProvider: Record<string, string> = {
+      groq: t("transcription.providers.groq"),
+      whisper: t("transcription.providers.whisper"),
+      assemblyai: t("transcription.providers.assemblyai"),
+      youtube_captions: t("transcription.providers.youtubeCaptions"),
+    };
+    return byProvider[transcription.provider] ?? transcription.label ?? transcription.provider;
+  }, [transcription, t]);
   const failureCode = task?.status === "error" && isWorkflowErrorCode(task.error_code) ? task.error_code : null;
   // Source failures a retry can't fix get their own explanation.
   const failedBody = task?.error_code === "youtube_age_restricted"
@@ -1181,6 +1201,30 @@ export default function TaskPage() {
                 </a>
               ) : (
                 <span className="flex items-center gap-1.5"><VideoSourceIcon source={videoSourceKind(task.source_type)} className="size-3.5" aria-hidden />{sourceLabel(videoSourceKind(task.source_type), tLibrary("card.upload"))}</span>
+              )}
+              {transcription && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      data-testid="transcription-badge"
+                      className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-xs font-medium text-foreground"
+                    >
+                      <AudioLines className="size-3.5 text-muted-foreground" aria-hidden />
+                      {transcriptionLabel}
+                      {transcriptionSecondsLabel(transcription.seconds)
+                        ? ` · ${transcriptionSecondsLabel(transcription.seconds)}`
+                        : ""}
+                      {transcription.cached ? ` ${t("transcription.cached")}` : ""}
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {t("transcription.tooltip", {
+                      provider: transcriptionLabel,
+                      seconds: transcriptionSecondsLabel(transcription.seconds) || "?",
+                      chars: transcription.chars ?? 0,
+                    })}
+                  </TooltipContent>
+                </Tooltip>
               )}
               {task.source_channel && task.source_watermark !== false && (
                 <Tooltip>

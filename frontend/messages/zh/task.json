@@ -310,5 +310,15 @@
   "sourceCreditBadge": "Credit: {channel}",
   "sourceCreditTooltip": "已在片段及社交文案中启用“Credit: {channel}”来源频道水印",
   "copyPublicMp4Url": "复制公网 HTTPS MP4 链接",
-  "copiedPublicMp4Url": "已复制公网 HTTPS MP4 链接！"
+  "copiedPublicMp4Url": "已复制公网 HTTPS MP4 链接！",
+  "transcription": {
+    "providers": {
+      "groq": "Groq（云端）",
+      "whisper": "Whisper（本地）",
+      "assemblyai": "AssemblyAI",
+      "youtubeCaptions": "YouTube 字幕"
+    },
+    "cached": "（缓存）",
+    "tooltip": "使用 {provider} 转录，用时 {seconds} · {chars} 字符"
+  }
 }

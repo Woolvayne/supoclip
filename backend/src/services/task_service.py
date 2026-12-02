@@ -590,7 +590,7 @@ class TaskService(ClipEditingMixin):
                         **({"team_id": task_team_id} if task_team_id else {}),
                     )
             started_at = datetime.utcnow()
-            stage_timings: Dict[str, float] = {}
+            stage_timings: Dict[str, Any] = {}
             billing = (
                 await BillingService(self.db, self.config).get_usage_summary(
                     user_id,
@@ -760,6 +760,14 @@ class TaskService(ClipEditingMixin):
             stage_timings["pipeline_seconds"] = round(
                 perf_counter() - pipeline_start, 3
             )
+            # Which transcriber ran, for how long, and where its key came from.
+            # Kept with the task so the result page can name it after the fact.
+            transcription_info = result.get("transcription")
+            if isinstance(transcription_info, dict) and transcription_info:
+                stage_timings["transcription"] = transcription_info
+                seconds = transcription_info.get("seconds")
+                if isinstance(seconds, (int, float)):
+                    stage_timings["transcribe_seconds"] = round(float(seconds), 3)
             video_path = Path(result["video_path"])
             workflow_plan = result.get("workflow_plan")
             if workflow_plan is not None and not result.get("workflow_plan_restored"):

@@ -310,5 +310,15 @@
   "sourceCreditBadge": "Credit: {channel}",
   "sourceCreditTooltip": "Kanal-Wasserzeichen „Credit: {channel}“ im Video & in Social-Captions aktiv",
   "copyPublicMp4Url": "Öffentliche HTTPS-MP4-URL kopieren",
-  "copiedPublicMp4Url": "Öffentliche HTTPS-MP4-URL kopiert!"
+  "copiedPublicMp4Url": "Öffentliche HTTPS-MP4-URL kopiert!",
+  "transcription": {
+    "providers": {
+      "groq": "Groq (Cloud)",
+      "whisper": "Whisper (lokal)",
+      "assemblyai": "AssemblyAI",
+      "youtubeCaptions": "YouTube-Untertitel"
+    },
+    "cached": "(Cache)",
+    "tooltip": "Transkription mit {provider} in {seconds} · {chars} Zeichen"
+  }
 }

@@ -310,5 +310,15 @@
   "sourceCreditBadge": "Credit: {channel}",
   "sourceCreditTooltip": "Channel watermark \"Credit: {channel}\" burned into clips & included in social captions",
   "copyPublicMp4Url": "Copy public HTTPS MP4 URL",
-  "copiedPublicMp4Url": "Public HTTPS MP4 URL copied!"
+  "copiedPublicMp4Url": "Public HTTPS MP4 URL copied!",
+  "transcription": {
+    "providers": {
+      "groq": "Groq (cloud)",
+      "whisper": "Whisper (local)",
+      "assemblyai": "AssemblyAI",
+      "youtubeCaptions": "YouTube captions"
+    },
+    "cached": "(cache)",
+    "tooltip": "Transcribed with {provider} in {seconds} · {chars} characters"
+  }
 }

@@ -310,5 +310,15 @@
   "sourceCreditBadge": "Credit: {channel}",
   "sourceCreditTooltip": "Watermark kanal \"Credit: {channel}\" aktif di klip & caption sosial",
   "copyPublicMp4Url": "Salin URL MP4 HTTPS publik",
-  "copiedPublicMp4Url": "URL MP4 HTTPS publik disalin!"
+  "copiedPublicMp4Url": "URL MP4 HTTPS publik disalin!",
+  "transcription": {
+    "providers": {
+      "groq": "Groq (cloud)",
+      "whisper": "Whisper (lokal)",
+      "assemblyai": "AssemblyAI",
+      "youtubeCaptions": "Subtitle YouTube"
+    },
+    "cached": "(cache)",
+    "tooltip": "Ditranskripsi dengan {provider} dalam {seconds} · {chars} karakter"
+  }
 }

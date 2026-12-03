@@ -36,10 +36,16 @@ class Config:
             assembly_ai_api_key=self.assembly_ai_api_key,
         )
         # Used when the primary provider fails (no key, rate limit, timeout).
-        self.transcription_fallback_provider = (
-            self._normalize_transcription_fallback_provider(
-                os.getenv("TRANSCRIPTION_FALLBACK_PROVIDER", "whisper")
+        # Local Whisper is intentionally not a fallback: when no cloud backup is
+        # configured the task fails instead of silently switching to the CPU.
+        requested_fallback = os.getenv("TRANSCRIPTION_FALLBACK_PROVIDER", "none")
+        if requested_fallback.strip().lower() == "whisper":
+            logger.warning(
+                "TRANSCRIPTION_FALLBACK_PROVIDER=whisper is no longer supported; "
+                "local Whisper is disabled and the fallback is turned off."
             )
+        self.transcription_fallback_provider = (
+            self._normalize_transcription_fallback_provider(requested_fallback)
         )
         self.groq_transcription_model = (
             os.getenv("GROQ_TRANSCRIPTION_MODEL", "").strip() or "whisper-large-v3-turbo"
@@ -586,42 +592,33 @@ class Config:
 
     @staticmethod
     def _normalize_transcription_provider(value: str | None) -> str:
+        """Return an enabled transcription provider.
+
+        The local Whisper implementation and its dependencies are still in the
+        repository, but ``whisper`` is no longer a selectable provider. Old
+        configuration therefore lands on Groq instead of silently using the
+        CPU. Groq itself may run a Whisper model in the cloud; that is a
+        different provider and stays available.
+        """
         normalized = (value or "").strip().lower().replace("-", "_")
         if normalized == "assembly_ai":
             return "assemblyai"
-        if normalized in ("groq", "whisper", "assemblyai", "youtube_captions"):
+        if normalized in ("groq", "assemblyai", "youtube_captions"):
             return normalized
         return "groq"
 
     @staticmethod
     def _requested_transcription_provider() -> str | None:
-        """``TRANSCRIPTION_PROVIDER``, minus one trap from older installs.
-
-        The self-host launcher used to write ``TRANSCRIPTION_PROVIDER=whisper``
-        whenever *it* could not see a Groq key, even though a key was stored in
-        Admin -> Runtime settings. That env var then won over the key and every
-        video was transcribed on the CPU, which looked like "the key does not
-        work". A key stored in the admin settings is an explicit decision, so it
-        wins over that inherited default; ``SUPOCLIP_FORCE_LOCAL_WHISPER=1`` (or
-        deleting the key) keeps local Whisper on purpose.
-        """
+        """Read ``TRANSCRIPTION_PROVIDER`` and retire the local-Whisper value."""
         requested = (os.getenv("TRANSCRIPTION_PROVIDER") or "").strip()
-        if requested.lower() != "whisper":
-            return requested or None
-        if os.getenv("SUPOCLIP_FORCE_LOCAL_WHISPER"):
-            return requested
-        if get_cached_setting("GROQ_API_KEY") or read_groq_key_file():
-            global _warned_whisper_override
-            if not _warned_whisper_override:
-                _warned_whisper_override = True
-                logger.warning(
-                    "Ignoring TRANSCRIPTION_PROVIDER=whisper from the environment: a Groq "
-                    "key is stored (admin settings or %s). Set SUPOCLIP_FORCE_LOCAL_WHISPER=1 "
-                    "to transcribe locally on purpose.",
-                    DEFAULT_GROQ_KEY_FILE,
-                )
-            return None
-        return requested
+        if requested.lower() == "whisper":
+            logger.warning(
+                "TRANSCRIPTION_PROVIDER=whisper is no longer supported; "
+                "using Groq instead. The local Whisper package is not uninstalled, "
+                "but it is disabled as a transcription provider."
+            )
+            return "groq"
+        return requested or None
 
     def _resolve_groq_api_key(self) -> str | None:
         """Find a Groq key wherever the deployment already stored one.
@@ -658,12 +655,13 @@ class Config:
         groq_api_key: str | None = None,
         assembly_ai_api_key: str | None = None,
     ) -> str:
-        """Pick a provider that the deployment can actually use.
+        """Pick an enabled provider that the deployment can actually use.
 
         Groq is the default. An upgrade must not break an existing install, so
         a provider whose credentials are missing is swapped for one that has
         them: an old ``TRANSCRIPTION_PROVIDER=assemblyai`` line with only a
-        Groq key still transcribes through Groq, and vice versa.
+        Groq key still transcribes through Groq, and vice versa. Local Whisper
+        is never a candidate.
         """
         value = (requested or "").strip()
         provider = cls._normalize_transcription_provider(value)
@@ -681,13 +679,16 @@ class Config:
 
     @staticmethod
     def _normalize_transcription_fallback_provider(value: str | None) -> str:
-        """Backup provider used when the primary transcription fails."""
+        """Backup provider used when the primary transcription fails.
+
+        ``whisper`` and unknown values disable the fallback. This is a
+        deliberate fail-closed choice: an old local-Whisper fallback must not
+        bring back the slow CPU path.
+        """
         normalized = (value or "").strip().lower().replace("-", "_")
-        if normalized in ("none", "off", "disabled", "no"):
-            return "none"
-        if normalized in ("whisper", "assemblyai", "groq"):
+        if normalized in ("assemblyai", "groq"):
             return normalized
-        return "whisper"
+        return "none"
 
     @staticmethod
     def _normalize_transcription_language(value: str | None) -> str:
@@ -741,7 +742,6 @@ class Config:
 # worker builds its Config per task. Override with GROQ_API_KEY_FILE (Docker).
 DEFAULT_GROQ_KEY_FILE = "/var/lib/supoclip/groq.key"
 _GROQ_KEY_RE = re.compile(r"gsk_[A-Za-z0-9_-]{20,}")
-_warned_whisper_override = False
 
 
 def read_groq_key_file() -> Optional[str]:

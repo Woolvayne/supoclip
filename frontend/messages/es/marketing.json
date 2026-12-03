@@ -95,7 +95,7 @@
       "label": "Guía de autoalojamiento",
       "eyebrow": "Guía de autoalojamiento",
       "title": "Autoaloja SupoClip con Docker Compose",
-      "description": "Requisitos, variables de entorno, primer arranque, una instalación local completa y revisiones de producción."
+      "description": "Requisitos, variables de entorno, primer arranque, Groq con Ollama local y revisiones de producción."
     },
     "blog_supoclip_vs_opusclip": {
       "label": "SupoClip vs OpusClip",
@@ -637,7 +637,7 @@
       },
       "providers": {
         "question": "¿El autoalojamiento admite los mismos idiomas?",
-        "answer": "La cobertura depende del proveedor de transcripción que configures. AssemblyAI con Universal-2 utiliza la lista anterior; Whisper local depende del modelo instalado. El proveedor de subtítulos de YouTube depende de los subtítulos disponibles para ese vídeo y requiere una fuente de YouTube. El proveedor de análisis con IA se configura por separado."
+        "answer": "La cobertura depende del proveedor de transcripción que configures. Groq y AssemblyAI usan los idiomas de sus modelos seleccionados; los subtítulos de YouTube dependen de los subtítulos disponibles para ese vídeo y requieren una fuente de YouTube. El proveedor local Whisper está desactivado. El proveedor de análisis con IA se configura por separado."
       }
     }
   }

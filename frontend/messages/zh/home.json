@@ -543,7 +543,7 @@
     }
   },
   "sourceWatermark": "来源频道水印 (Credit)",
-  "sourceWatermarkHint": "自动在视频左上角添加“Credit: 频道名称”水印，并在社交文案中附上来源署名。",
+  "sourceWatermarkHint": "自动在左上角安全区域加入 YouTube 标志（或其他平台名称）和频道名称，并在社交文案中附上作者署名。",
   "sourceChannelLabel": "自定义频道名称（可选）",
   "sourceChannelPlaceholder": "自动识别来源频道",
   "workLoopQuickLink": "夜间工作循环（多链接顺序处理）",

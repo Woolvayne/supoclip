@@ -174,8 +174,8 @@ fi
 
 # Der Key, den GroqKey-setzen.bat schreibt, liegt ausserhalb des Checkouts und
 # ist damit die juengste bewusste Aktion des Nutzers: er gewinnt gegen einen
-# eventuell alten/verbrannten Key aus .secrets.env (falscher Key = 401 = Rueckfall
-# auf lokale Whisper-Transkription, also minutenlang statt sekundenlang).
+# eventuell alten/verbrannten Key aus .secrets.env (falscher Key = 401 =
+# fehlgeschlagene Groq-Transkription; lokale Whisper-Fallbacks gibt es nicht mehr).
 GROQ_KEY_FILE_PATH="${GROQ_API_KEY_FILE:-/var/lib/supoclip/groq.key}"
 if [[ -f "${GROQ_KEY_FILE_PATH}" ]]; then
   FILE_GROQ_KEY="$(grep -Eo 'gsk_[A-Za-z0-9_-]{20,}' "${GROQ_KEY_FILE_PATH}" 2>/dev/null | head -n1 || true)"
@@ -185,11 +185,10 @@ if [[ -f "${GROQ_KEY_FILE_PATH}" ]]; then
   fi
 fi
 
-# Ein gespeicherter, aber ungueltiger Key ist die haeufigste Ursache fuer
-# "Transkription dauert immer noch ewig": Groq antwortet 401, das Backend faellt
-# still auf lokale Whisper-Transkription zurueck (Minuten statt Sekunden). Deshalb
-# wird der Key hier einmal gegen die Groq-API geprueft und das Ergebnis deutlich
-# gemeldet.
+# Ein gespeicherter, aber ungueltiger Key ist eine haeufige Ursache fuer
+# fehlschlagende Transkriptionen: Groq antwortet 401 und der Task bricht ab, weil
+# lokale Whisper-Fallbacks deaktiviert sind. Deshalb wird der Key hier einmal
+# gegen die Groq-API geprueft und das Ergebnis deutlich gemeldet.
 GROQ_KEY_STATE="unset"
 if [[ -n "${GROQ_KEY:-}" ]]; then
   GROQ_HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
@@ -197,7 +196,7 @@ if [[ -n "${GROQ_KEY:-}" ]]; then
   case "${GROQ_HTTP_CODE}" in
     200) GROQ_KEY_STATE="valid"; echo "==> Groq-Key geprueft: gueltig (Transkription in der Cloud)." ;;
     000|"") GROQ_KEY_STATE="offline"; echo "    [HINWEIS] Groq-API nicht erreichbar - Key ungeprueft." ;;
-    401|403) GROQ_KEY_STATE="invalid"; echo "    [WARNUNG] Groq lehnt den Key ab (HTTP ${GROQ_HTTP_CODE}) - es wird LOKAL und langsam transkribiert."; echo "              Neuen Key: https://console.groq.com/keys  -  dann GroqKey-setzen.bat doppelklicken." ;;
+    401|403) GROQ_KEY_STATE="invalid"; echo "    [WARNUNG] Groq lehnt den Key ab (HTTP ${GROQ_HTTP_CODE}) - die Transkription wird fehlschlagen."; echo "              Neuen Key: https://console.groq.com/keys  -  dann GroqKey-setzen.bat doppelklicken." ;;
     *) GROQ_KEY_STATE="http_${GROQ_HTTP_CODE}"; echo "    [HINWEIS] Groq antwortet mit HTTP ${GROQ_HTTP_CODE} - Key ungeprueft." ;;
   esac
 fi
@@ -789,27 +788,24 @@ export FX_LIBRARY_DIR=/opt/supoclip/backend/fx_library
 # Groq's hosted Whisper is the default transcriber: the free plan covers 8 h of
 # audio per day, and long sources are chunked under the 25 MB upload cap.
 #
-# Only pin the provider when this script can actually see a key. Writing
-# "whisper" as a default was the reason a Groq key stored in the admin settings
-# (or entered later in the UI) never took effect: the env var won, and every
-# video was transcribed on the CPU - minutes per video instead of seconds.
+# Local Whisper is no longer a provider. A key stored in the admin settings
+# (or entered later in the UI) must never be overruled by an old "whisper" value.
 if [[ -n "${GROQ_KEY:-}" ]]; then
-  # Ein vorhandener Groq-Key gewinnt: die Transkription laeuft dann in der Cloud
-  # statt minutenlang lokal, auch wenn eine alte Zuweisung noch "whisper" sagt.
   export TRANSCRIPTION_PROVIDER=groq
   echo "==> Transkription: groq (Key gefunden, Cloud)."
-elif [[ "${TRANSCRIPTION_PROVIDER:-}" == "whisper" && -z "${SUPOCLIP_FORCE_LOCAL_WHISPER:-}" ]]; then
-  # Alte Installationen tragen hier noch das fruehere "whisper"-Default. Ohne
-  # ausdrueckliches Opt-in wird es entfernt, damit das Backend selbst entscheidet
-  # (Standard: groq, inkl. Key aus den Admin-Einstellungen).
+elif [[ "${TRANSCRIPTION_PROVIDER:-}" == "whisper" ]]; then
   unset TRANSCRIPTION_PROVIDER
-  echo "==> Transkription: automatisch (groq, falls ein Key hinterlegt ist)."
+  echo "==> Transkription: automatisch (lokales Whisper ist deaktiviert)."
 elif [[ -n "${TRANSCRIPTION_PROVIDER:-}" ]]; then
   echo "==> Transkription: ${TRANSCRIPTION_PROVIDER} (aus der Konfiguration)."
 else
   echo "==> Transkription: automatisch (groq, falls ein Key hinterlegt ist)."
 fi
-export TRANSCRIPTION_FALLBACK_PROVIDER="${TRANSCRIPTION_FALLBACK_PROVIDER:-whisper}"
+export TRANSCRIPTION_FALLBACK_PROVIDER="${TRANSCRIPTION_FALLBACK_PROVIDER:-none}"
+if [[ "${TRANSCRIPTION_FALLBACK_PROVIDER}" == "whisper" ]]; then
+  echo "==> Transkriptions-Fallback: lokales Whisper ist deaktiviert, Fallback aus."
+  export TRANSCRIPTION_FALLBACK_PROVIDER=none
+fi
 export GROQ_API_KEY="${GROQ_KEY:-${GROQ_API_KEY:-}}"
 export GROQ_TRANSCRIPTION_MODEL="${GROQ_TRANSCRIPTION_MODEL:-whisper-large-v3-turbo}"
 export WHISPER_MODEL_SIZE=base

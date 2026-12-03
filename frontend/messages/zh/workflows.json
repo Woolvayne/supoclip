@@ -41,7 +41,7 @@
   "lengthLong": "长片 (60–120秒)",
   "captionTemplateLabel": "字幕样式",
   "subtitlesToggle": "自动烧录动态字幕",
-  "watermarkToggle": "在视频中显示频道来源署名（“Credit: YouTube · 频道名”），并写入文案",
+  "watermarkToggle": "在视频中显示频道来源署名（YouTube 标志 + 频道名），并写入文案",
   "webhookLabel": "可选 Webhook（Discord / n8n / Make — 无需任何账号配置）",
   "webhookPlaceholder": "https://discord.com/api/webhooks/... 或自定义 HTTPS 地址",
   "webhookHint": "剪辑完成后自动将标题、文案和链接推送到 Discord 或自动化流程。",

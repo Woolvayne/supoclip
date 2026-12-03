@@ -585,6 +585,25 @@ SOURCE_PLATFORM_LABELS: Dict[str, str] = {
     "soundcloud": "SoundCloud",
 }
 
+# A rendered YouTube credit uses the logo instead of the words
+# ``Credit: YouTube``. The same transparent mark is used by the task page.
+YOUTUBE_WATERMARK_PREFIX = "Credit: YouTube · "
+# Native size of frontend/public/images/youtube-logo.png. The outline below is
+# traced from that asset so the burned-in credit and the UI badge show the same
+# mark: a white squircle with a transparent play-button cutout.
+YOUTUBE_LOGO_WIDTH = 390
+YOUTUBE_LOGO_HEIGHT = 275
+YOUTUBE_LOGO_ASPECT_RATIO = YOUTUBE_LOGO_WIDTH / YOUTUBE_LOGO_HEIGHT
+YOUTUBE_LOGO_OUTLINE = (
+    (169, 0), (332, 4), (352, 8), (374, 25), (383, 46), (387, 70),
+    (389, 178), (382, 232), (375, 248), (365, 259), (347, 268),
+    (326, 271), (150, 274), (50, 269), (35, 265), (18, 253),
+    (5, 223), (0, 170), (2, 74), (7, 44), (14, 27), (31, 11), (49, 5),
+)
+# Clockwise in screen coordinates, opposite to the outline, so libass cuts the
+# triangle out instead of filling it.
+YOUTUBE_LOGO_CUTOUT = ((155, 79), (259, 134), (155, 187))
+
 
 def source_platform_label(source_type: Optional[str]) -> Optional[str]:
     """Return the viewer-facing platform name for a task's source type."""
@@ -659,6 +678,46 @@ def resolve_task_watermark_text(
     return format_source_watermark_text(candidate, platform=platform)
 
 
+def _scaled_logo_path(points: Tuple[Tuple[int, int], ...], x: int, y: int, scale: float) -> str:
+    """Scale the traced logo outline into an ASS drawing at the target position."""
+    coords = [
+        (x + int(round(px * scale)), y + int(round(py * scale)))
+        for px, py in points
+    ]
+    return "m " + " l ".join(f"{px} {py}" for px, py in coords)
+
+
+def _youtube_logo_ass_events(
+    *,
+    x: int,
+    y: int,
+    height: int,
+    start_sec: float,
+    end_sec: float,
+    fade_ms: int,
+) -> Tuple[List[str], int]:
+    """Draw the supplied transparent YouTube mark as one ASS vector.
+
+    The outline and the play-button cutout are separate subpaths with opposite
+    winding, so the triangle shows the video through it. Returns the event and
+    the logo width.
+    """
+    width = max(1, int(round(height * YOUTUBE_LOGO_ASPECT_RATIO)))
+    scale = height / YOUTUBE_LOGO_HEIGHT
+    # Coordinates stay relative to the \pos anchor below.
+    body = _scaled_logo_path(YOUTUBE_LOGO_OUTLINE, 0, 0, scale)
+    cutout = _scaled_logo_path(tuple(reversed(YOUTUBE_LOGO_CUTOUT)), 0, 0, scale)
+
+    start = ass_timestamp(start_sec)
+    end = ass_timestamp(end_sec)
+    common = f"\\an7\\pos({x},{y})\\fad({fade_ms},0)\\p1"
+    event = (
+        f"Dialogue: 2,{start},{end},WatermarkLogo,,0,0,0,,"
+        f"{{{common}\\1c&H00FFFFFF&}}{body} {cutout}"
+    )
+    return [event], width
+
+
 def build_source_watermark_ass(
     watermark_text: str,
     video_width: int,
@@ -667,10 +726,20 @@ def build_source_watermark_ass(
     fallback_font_family: Optional[str] = None,
     time_map: Optional[TimeMap] = None,
 ) -> Tuple[str, List[str]]:
-    """Build a subtle, non-intrusive creator-credit watermark badge in the top-left safe zone."""
+    """Build a subtle creator-credit watermark in the top-left safe zone.
+
+    YouTube credits replace the words ``Credit: YouTube`` with the transparent
+    YouTube mark and show only the channel name beside it. Other platforms keep
+    the text prefix.
+    """
     label = format_source_watermark_text(watermark_text)
     if not label:
         return "", []
+
+    youtube_channel = None
+    if label.startswith(YOUTUBE_WATERMARK_PREFIX):
+        youtube_channel = label[len(YOUTUBE_WATERMARK_PREFIX) :].strip() or None
+    display_label = youtube_channel or label
 
     custom_font_path = (
         find_font_path(fallback_font_family, allow_all_user_fonts=True)
@@ -684,7 +753,7 @@ def build_source_watermark_ass(
     ):
         wm_font = ass_font_name(fallback_font_family)
     else:
-        wm_family, _ = ensure_glyph_coverage("Inter", {}, [label])
+        wm_family, _ = ensure_glyph_coverage("Inter", {}, [display_label])
         wm_font = ass_font_name(wm_family)
 
     short_side = max(240, min(video_width, video_height))
@@ -700,29 +769,54 @@ def build_source_watermark_ass(
         else max(24, int(video_height * 0.05))
     )
 
-    style_line = (
-        f"Style: Watermark,{wm_font},{wm_px},&H14FFFFFF,&H000000FF,&H66000000,&H66000000,"
-        f"1,0,0,0,100,100,0,0,3,{bord_px},0,7,{margin_x},{margin_x},{margin_v},1"
-    )
-
-    # "Credit: YouTube · Channel" -> faint label, then platform and creator in
-    # solid white, so the source line stays readable without shouting.
-    prefix_hit = next(
-        (p for p in ("Credit: ", "Quelle: ") if label.startswith(p)), None
-    )
-    if prefix_hit:
-        body = escape_ass_text(label[len(prefix_hit) :])
-        styled_text = (
-            f"{{\\c&H2AD4D4D8&\\b0}}{prefix_hit.strip()} {{\\c&H08FFFFFF&\\b1}}{body}"
-        )
-    else:
-        styled_text = f"{{\\c&H08FFFFFF&\\b1}}{escape_ass_text(label)}"
-
     end_sec = max(0.5, float(output_duration))
     if time_map is not None:
         end_sec = max(0.5, float(time_map(end_sec)))
     fade_ms = min(180, max(0, int(end_sec * 250)))
     entrance = f"\\fad({fade_ms},0)" if fade_ms > 0 else ""
+
+    logo_events: List[str] = []
+    text_margin_x = margin_x
+    logo_style = ""
+    if youtube_channel:
+        logo_height = max(18, wm_px)
+        logo_y = margin_v + max(0, (wm_px - logo_height) // 2)
+        logo_events, logo_width = _youtube_logo_ass_events(
+            x=margin_x,
+            y=logo_y,
+            height=logo_height,
+            start_sec=0.0,
+            end_sec=end_sec,
+            fade_ms=fade_ms,
+        )
+        text_margin_x = margin_x + logo_width + max(6, int(round(wm_px * 0.25)))
+        logo_style = (
+            f"\nStyle: WatermarkLogo,{wm_font},20,&H00FFFFFF,&H00FFFFFF,"
+            "&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1"
+        )
+
+    style_line = (
+        f"Style: Watermark,{wm_font},{wm_px},&H14FFFFFF,&H000000FF,&H66000000,&H66000000,"
+        f"1,0,0,0,100,100,0,0,3,{bord_px},0,7,{text_margin_x},{margin_x},{margin_v},1"
+        f"{logo_style}"
+    )
+
+    if youtube_channel:
+        styled_text = f"{{\\c&H08FFFFFF&\\b1}}{escape_ass_text(youtube_channel)}"
+    else:
+        # "Credit: Platform · Channel" -> faint label, then platform and creator
+        # in solid white, so the source line stays readable without shouting.
+        prefix_hit = next(
+            (p for p in ("Credit: ", "Quelle: ") if label.startswith(p)), None
+        )
+        if prefix_hit:
+            body = escape_ass_text(label[len(prefix_hit) :])
+            styled_text = (
+                f"{{\\c&H2AD4D4D8&\\b0}}{prefix_hit.strip()} "
+                f"{{\\c&H08FFFFFF&\\b1}}{body}"
+            )
+        else:
+            styled_text = f"{{\\c&H08FFFFFF&\\b1}}{escape_ass_text(label)}"
 
     event = (
         f"Dialogue: 2,{ass_timestamp(0.0)},{ass_timestamp(end_sec)},Watermark,,0,0,0,,"
@@ -730,7 +824,7 @@ def build_source_watermark_ass(
         if entrance
         else f"Dialogue: 2,{ass_timestamp(0.0)},{ass_timestamp(end_sec)},Watermark,,0,0,0,,{styled_text}"
     )
-    return style_line, [event]
+    return style_line, [*logo_events, event]
 
 
 # A planned clip that jumps this far in the source (or backwards) starts a

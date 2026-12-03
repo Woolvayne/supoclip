@@ -95,7 +95,7 @@
       "label": "Panduan host sendiri",
       "eyebrow": "Panduan Host Sendiri",
       "title": "Host sendiri SupoClip dengan Docker Compose",
-      "description": "Kebutuhan, variabel environment, boot pertama, penyiapan yang sepenuhnya lokal, dan pemeriksaan produksi."
+      "description": "Kebutuhan, variabel environment, boot pertama, Groq dengan Ollama lokal, dan pemeriksaan produksi."
     },
     "blog_supoclip_vs_opusclip": {
       "label": "SupoClip vs OpusClip",
@@ -637,7 +637,7 @@
       },
       "providers": {
         "question": "Apakah hosting mandiri mendukung bahasa yang sama?",
-        "answer": "Cakupan bahasa bergantung pada penyedia transkripsi yang dikonfigurasi. AssemblyAI dengan Universal-2 menggunakan daftar di atas; Whisper lokal bergantung pada model yang diinstal. Penyedia subtitle YouTube bergantung pada subtitle yang tersedia untuk video tersebut dan memerlukan sumber YouTube. Penyedia analisis AI dikonfigurasi terpisah dari transkripsi."
+        "answer": "Cakupan bahasa bergantung pada penyedia transkripsi yang dikonfigurasi. Groq dan AssemblyAI memakai bahasa dari model yang dipilih; caption YouTube bergantung pada caption yang tersedia untuk video tersebut dan memerlukan sumber YouTube. Provider Whisper lokal dinonaktifkan. Penyedia analisis AI dikonfigurasi terpisah."
       }
     }
   }

@@ -87,7 +87,7 @@ export const seoPages: SeoPage[] = [
         heading: "Choose managed hosting or an open-source setup",
         paragraphs: [
           "Use hosted SupoClip when you want processing managed for you. The paid plans include a monthly allowance measured in source-video minutes; producing more clips from the same recording does not multiply that recording’s duration. Check current plans for output resolution, source limits, and publishing access before choosing. A creator can start with one recording and review its finished clips before making the workflow part of a weekly schedule.",
-          "Self-hosting gives technical teams the application source and control over the processing stack. You provide compute, storage, updates, and the transcription and language-model configuration. Local Whisper and Ollama can be used, while external providers bring their own usage costs and data handling. Self-hosting has no license fee for noncommercial use or for individual creators, including on monetized channels. Companies, agencies, client work, and paid hosting require prior written permission from Shiori LLC. Use the real examples above to judge the output, then choose the operating model that fits how you work.",
+          "Self-hosting gives technical teams the application source and control over the processing stack. You provide compute, storage, updates, and the transcription and language-model configuration. Groq, AssemblyAI, or YouTube captions handle transcription, while Ollama can keep clip selection local. External providers bring their own usage costs and data handling. Self-hosting has no license fee for noncommercial use or for individual creators, including on monetized channels. Companies, agencies, client work, and paid hosting require prior written permission from Shiori LLC. Use the real examples above to judge the output, then choose the operating model that fits how you work.",
         ],
         links: [
           { href: "/blog/supoclip-vs-opusclip", label: "How SupoClip compares with OpusClip" },
@@ -153,12 +153,12 @@ export const seoPages: SeoPage[] = [
       {
         heading: "Know which processing stays local and what it costs",
         paragraphs: [
-          "Running the app on your server does not automatically keep every part of processing on that server. Hosted transcription or language-model providers receive the inputs required for their work. For local speech transcription, configure Whisper; for local clip selection, configure Ollama and a suitable installed model. Check connectivity from the worker as well as from your terminal. Review your selected configuration before processing material that needs to remain on your infrastructure.",
+          "Running the app on your server does not automatically keep every part of processing on that server. Hosted transcription or language-model providers receive the inputs required for their work. Transcription uses Groq, AssemblyAI, or YouTube captions; for local clip selection, configure Ollama and a suitable installed model. Check connectivity from the worker as well as from your terminal. Review your selected configuration before processing material that needs to remain on your infrastructure.",
           "The code has no subscription fee for self-hosting, but hardware, electricity, persistent media storage, backups, maintenance, and optional API usage still have costs. Keep secrets private, review updates, monitor workers, and retain backups before upgrades. License terms also matter when you modify or distribute the application or provide a network service. Consult the repository license for the exact requirements. Choose managed hosting if operating this stack would distract from making clips.",
         ],
         bullets: [
           "Provide compute, persistent storage, backups, and room for generated media",
-          "Choose local or external transcription and language-model providers",
+          "Choose transcription and language-model providers, including local Ollama",
           "Configure access, protect secrets, and maintain the deployed application",
           "Check jobs, provider usage, and output quality as your workload changes",
         ],
@@ -185,7 +185,7 @@ export const seoPages: SeoPage[] = [
       {
         question: "Can SupoClip use a local language model?",
         answer:
-          "Yes. SupoClip supports Ollama for clip selection, and TRANSCRIPTION_PROVIDER=whisper transcribes locally instead of calling AssemblyAI.",
+          "Yes. SupoClip supports Ollama for local clip selection. Transcription uses Groq, AssemblyAI, or YouTube captions; the local Whisper provider is disabled.",
       },
       {
         question: "Does SupoClip require Docker?",

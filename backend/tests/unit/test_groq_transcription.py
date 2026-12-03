@@ -1,4 +1,4 @@
-"""Groq is the default transcription provider; Whisper is the fallback.
+"""Groq is the default transcription provider; local Whisper is disabled.
 
 The Groq path must keep word-level timings across chunk boundaries, because the
 caption renderer builds karaoke word timing from the transcript cache.
@@ -18,6 +18,9 @@ GROQ_ENV_NAMES = (
     "GROQ_TOKEN",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
+    "TRANSCRIPTION_PROVIDER",
+    "TRANSCRIPTION_FALLBACK_PROVIDER",
+    "SUPOCLIP_FORCE_LOCAL_WHISPER",
 )
 
 
@@ -29,7 +32,7 @@ def isolate_groq_env(monkeypatch):
 def make_config(**overrides):
     values = {
         "transcription_provider": "groq",
-        "transcription_fallback_provider": "whisper",
+        "transcription_fallback_provider": "none",
         "transcription_language": "",
         "groq_api_key": "gsk-test",
         "groq_transcription_model": "whisper-large-v3-turbo",
@@ -52,7 +55,8 @@ def make_config(**overrides):
         ("  GROQ ", "groq"),
         ("AssemblyAI", "assemblyai"),
         ("assembly-ai", "assemblyai"),
-        ("whisper", "whisper"),
+        ("whisper", "groq"),
+        ("local-whisper", "groq"),
         ("youtube-captions", "youtube_captions"),
         ("", "groq"),
         ("something-else", "groq"),
@@ -65,13 +69,13 @@ def test_transcription_provider_defaults_to_groq(raw, expected):
 @pytest.mark.parametrize(
     "raw,expected",
     [
-        ("", "whisper"),
-        ("WHISPER", "whisper"),
+        ("", "none"),
+        ("WHISPER", "none"),
         ("assemblyai", "assemblyai"),
         ("groq", "groq"),
         ("none", "none"),
         ("off", "none"),
-        ("bogus", "whisper"),
+        ("bogus", "none"),
     ],
 )
 def test_fallback_provider_normalisation(raw, expected):
@@ -84,7 +88,7 @@ def test_provider_defaults_to_groq_without_keys():
 
 def test_legacy_assemblyai_deployments_keep_their_provider():
     # No provider set, no Groq key, but an AssemblyAI key: keep AssemblyAI
-    # instead of silently transcribing locally with Whisper.
+    # instead of failing without a usable cloud provider.
     assert (
         Config._resolve_transcription_provider(
             "", groq_api_key=None, assembly_ai_api_key="aai-key"
@@ -95,7 +99,7 @@ def test_legacy_assemblyai_deployments_keep_their_provider():
 
 def test_stale_assemblyai_setting_falls_over_to_groq():
     # Old .env files still say assemblyai; without an AssemblyAI key the Groq
-    # key must be used instead of silently transcribing locally.
+    # key must be used instead of failing.
     assert (
         Config._resolve_transcription_provider(
             "assemblyai", groq_api_key="gsk", assembly_ai_api_key=None
@@ -113,13 +117,52 @@ def test_groq_without_key_falls_over_to_assemblyai():
     )
 
 
-def test_explicit_provider_wins_over_stored_keys():
+def test_explicit_cloud_provider_wins_over_stored_keys():
+    assert (
+        Config._resolve_transcription_provider(
+            "assemblyai", groq_api_key="gsk", assembly_ai_api_key="aai-key"
+        )
+        == "assemblyai"
+    )
+
+
+def test_legacy_whisper_provider_is_never_selected():
     assert (
         Config._resolve_transcription_provider(
             "whisper", groq_api_key="gsk", assembly_ai_api_key="aai-key"
         )
-        == "whisper"
+        == "groq"
     )
+
+
+def test_legacy_whisper_fallback_env_is_disabled(monkeypatch):
+    isolate_groq_env(monkeypatch)
+    monkeypatch.setenv("TRANSCRIPTION_FALLBACK_PROVIDER", "whisper")
+
+    assert Config().transcription_fallback_provider == "none"
+
+
+def test_legacy_whisper_env_runs_groq_end_to_end(monkeypatch):
+    """An old .env must not reach the retained local implementation."""
+    isolate_groq_env(monkeypatch)
+    monkeypatch.setenv("TRANSCRIPTION_PROVIDER", "whisper")
+    monkeypatch.setenv("TRANSCRIPTION_FALLBACK_PROVIDER", "whisper")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+    monkeypatch.setattr("src.config.get_cached_setting", lambda name: None)
+    monkeypatch.setattr("src.config.setting_prefers_admin", lambda name: False)
+    config = Config()
+    assert config.transcription_provider == "groq"
+    assert config.transcription_fallback_provider == "none"
+
+    monkeypatch.setattr(tr, "get_config", lambda: config)
+    monkeypatch.setattr(tr, "_get_transcript_with_groq", lambda *_: "groq transcript")
+
+    def fail_if_called(*_):
+        raise AssertionError("local Whisper must not run")
+
+    monkeypatch.setattr(tr, "_get_transcript_with_whisper", fail_if_called)
+
+    assert tr.get_video_transcript("video.mp4") == "groq transcript"
 
 
 def test_small_audio_is_sent_as_a_single_chunk():
@@ -269,9 +312,10 @@ def test_retry_wait_falls_back_to_exponential_backoff():
     assert tr._groq_retry_wait_seconds(response, attempt=2, max_wait=60) == 4
 
 
-def test_fallback_resolution_prefers_configured_whisper(monkeypatch):
+def test_legacy_whisper_fallback_is_disabled(monkeypatch):
     monkeypatch.setattr(tr, "_WHISPER_AVAILABLE", True)
-    assert tr._resolve_transcription_fallback("groq", make_config()) == "whisper"
+    config = make_config(transcription_fallback_provider="whisper")
+    assert tr._resolve_transcription_fallback("groq", config) is None
 
 
 def test_fallback_resolution_skips_missing_keys():
@@ -293,16 +337,41 @@ def test_fallback_can_be_disabled():
     assert tr._resolve_transcription_fallback("groq", config) is None
 
 
-def test_primary_provider_failure_falls_back_to_whisper(monkeypatch):
-    config = make_config()
+def test_primary_provider_failure_falls_back_to_assemblyai(monkeypatch):
+    config = make_config(
+        transcription_fallback_provider="assemblyai", assembly_ai_api_key="aai-key"
+    )
     monkeypatch.setattr(tr, "get_config", lambda: config)
     monkeypatch.setattr(
         tr, "_get_transcript_with_groq", lambda *_: (_ for _ in ()).throw(RuntimeError("HTTP 429"))
     )
-    monkeypatch.setattr(tr, "_get_transcript_with_whisper", lambda *_: "whisper transcript")
+    monkeypatch.setattr(tr, "_get_transcript_with_assemblyai", lambda *_: "assembly transcript")
+
+    assert tr.get_video_transcript("video.mp4") == "assembly transcript"
+
+
+def test_primary_provider_failure_never_uses_local_whisper(monkeypatch):
+    config = make_config(transcription_fallback_provider="whisper")
+    monkeypatch.setattr(tr, "get_config", lambda: config)
+    monkeypatch.setattr(
+        tr, "_get_transcript_with_groq", lambda *_: (_ for _ in ()).throw(RuntimeError("HTTP 429"))
+    )
     monkeypatch.setattr(tr, "_WHISPER_AVAILABLE", True)
 
-    assert tr.get_video_transcript("video.mp4") == "whisper transcript"
+    def fail_if_called(*_):
+        raise AssertionError("local Whisper must not run")
+
+    monkeypatch.setattr(tr, "_get_transcript_with_whisper", fail_if_called)
+
+    with pytest.raises(RuntimeError, match="HTTP 429"):
+        tr.get_video_transcript("video.mp4")
+
+
+def test_local_whisper_dispatch_is_rejected():
+    with pytest.raises(ValueError, match="disabled"):
+        tr._run_transcription_provider(
+            "whisper", "video.mp4", "best", None, make_config()
+        )
 
 
 def test_missing_groq_key_is_a_configuration_error(monkeypatch):
@@ -312,12 +381,16 @@ def test_missing_groq_key_is_a_configuration_error(monkeypatch):
 
 
 def test_configuration_errors_do_not_silently_switch_provider(monkeypatch):
-    config = make_config()
+    config = make_config(
+        transcription_fallback_provider="assemblyai", assembly_ai_api_key="aai-key"
+    )
     monkeypatch.setattr(tr, "get_config", lambda: config)
     monkeypatch.setattr(
         tr, "_get_transcript_with_groq", lambda *_: (_ for _ in ()).throw(ValueError("bad config"))
     )
-    monkeypatch.setattr(tr, "_get_transcript_with_whisper", lambda *_: "should not run")
+    monkeypatch.setattr(
+        tr, "_get_transcript_with_assemblyai", lambda *_: "should not run"
+    )
 
     with pytest.raises(ValueError):
         tr.get_video_transcript("video.mp4")
@@ -513,12 +586,12 @@ def test_no_groq_key_anywhere_keeps_assemblyai_working(monkeypatch):
     assert config.transcription_provider == "assemblyai"
 
 
-class TestStoredKeyBeatsTheLegacyWhisperDefault:
-    """A key in Admin -> Runtime settings must not be overruled by the launcher.
+class TestLegacyWhisperProviderIsRetired:
+    """Old ``TRANSCRIPTION_PROVIDER=whisper`` config must never use the CPU.
 
-    The pre-2026-12 self-host script exported ``TRANSCRIPTION_PROVIDER=whisper``
-    when it could not see a key itself. The backend then transcribed on the CPU
-    even though a key was stored in the settings, which looks like a broken key.
+    The pre-2026-12 self-host script exported that value when it could not see
+    a key itself. Local Whisper is now disabled, so every spelling of the old
+    setting resolves to an enabled cloud provider.
     """
 
     def _config(self, monkeypatch, *, admin_key: str | None, force_local: bool = False):
@@ -544,15 +617,15 @@ class TestStoredKeyBeatsTheLegacyWhisperDefault:
         assert config.transcription_provider == "groq"
         assert config.groq_api_key == "gsk-from-admin"
 
-    def test_local_whisper_stays_when_the_operator_asks_for_it(self, monkeypatch):
+    def test_force_local_env_does_not_enable_whisper(self, monkeypatch):
         config = self._config(monkeypatch, admin_key="gsk-from-admin", force_local=True)
 
-        assert config.transcription_provider == "whisper"
+        assert config.transcription_provider == "groq"
 
-    def test_without_a_stored_key_the_launcher_default_is_kept(self, monkeypatch):
+    def test_without_a_stored_key_the_legacy_value_still_uses_groq(self, monkeypatch):
         config = self._config(monkeypatch, admin_key=None)
 
-        assert config.transcription_provider == "whisper"
+        assert config.transcription_provider == "groq"
 
 
 class TestGroqKeyFile:
@@ -587,7 +660,7 @@ class TestGroqKeyFile:
 
         assert config.groq_api_key == "gsk_quoted_key_0123456789abcdef"
 
-    def test_key_file_beats_the_legacy_whisper_default(self, monkeypatch, tmp_path):
+    def test_key_file_with_legacy_whisper_env_uses_groq(self, monkeypatch, tmp_path):
         config = self._config(
             monkeypatch, tmp_path, "gsk_from_the_key_file_0123456789\n", provider_env="whisper"
         )

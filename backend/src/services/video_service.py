@@ -1219,7 +1219,7 @@ class VideoService:
     ) -> str:
         """
         Generate transcript from video using the configured provider
-        (assemblyai, whisper, or youtube_captions).
+        (groq, assemblyai, or youtube_captions). Local Whisper is disabled.
         Runs in thread pool to avoid blocking.
         """
         logger.info(f"Generating transcript for: {video_path}")
@@ -2247,7 +2247,8 @@ class VideoService:
             transcription_provider = getattr(runtime_config, "transcription_provider", "unknown")
             transcription_label = {
                 "groq": "Groq (cloud)",
-                "whisper": "Whisper (local)",
+                # Historical tasks may still carry the old provider name.
+                "whisper": "Whisper (local, disabled)",
                 "assemblyai": "AssemblyAI",
                 "youtube_captions": "YouTube captions",
             }.get(transcription_provider, str(transcription_provider))

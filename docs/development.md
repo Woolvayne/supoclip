@@ -333,4 +333,5 @@ use `make test-e2e`.
 
 See [Testing with local YouTube downloads](./testing-local.md) for the opt-in
 `pnpm run test:local` suite and real API/worker checks. These exercise yt-dlp,
-Whisper, Ollama, PostgreSQL, Redis and FFmpeg without Apify or mocked processing.
+Groq transcription, Ollama, PostgreSQL, Redis and FFmpeg without Apify or mocked
+processing.

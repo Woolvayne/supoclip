@@ -87,8 +87,9 @@ cp .env.example .env
 TRANSCRIPTION_PROVIDER=groq
 GROQ_API_KEY=your_groq_key
 
-# Alternative: local Whisper (no key, slower) or AssemblyAI
-# TRANSCRIPTION_PROVIDER=whisper
+# Alternative: AssemblyAI (speaker diarization)
+# TRANSCRIPTION_PROVIDER=assemblyai
+# ASSEMBLY_AI_API_KEY=your_assemblyai_key
 
 LLM=google-gla:gemini-3-flash-preview
 GOOGLE_API_KEY=your_google_key
@@ -109,9 +110,10 @@ docker compose up -d --build
       <h2 id="local">{t(`${slug}.local.heading`)}</h2>
       <p>{t(`${slug}.local.intro`)}</p>
       <CodeBlock label={t(`${slug}.install.labelEnv`)}>{`
-TRANSCRIPTION_PROVIDER=whisper
-WHISPER_MODEL_SIZE=medium        # tiny | base | small | medium | large | large-v3
+TRANSCRIPTION_PROVIDER=groq
+GROQ_API_KEY=your_groq_key
 
+# Local Whisper is disabled; Ollama keeps clip selection on your hardware.
 LLM=ollama:gpt-oss:20b
 # Empty = http://host.docker.internal:11434/v1 inside the containers.
 # If you set it yourself, keep the /v1 suffix.

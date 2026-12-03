@@ -308,7 +308,7 @@
   },
   "sourceRange": "Teil {start}–{end}",
   "sourceCreditBadge": "Credit: {channel}",
-  "sourceCreditTooltip": "Kanal-Wasserzeichen „Credit: {channel}“ im Video & in Social-Captions aktiv",
+  "sourceCreditTooltip": "Quellen-Credit für „{channel}“ ist in Clips und Social-Captions aktiv",
   "copyPublicMp4Url": "Öffentliche HTTPS-MP4-URL kopieren",
   "copiedPublicMp4Url": "Öffentliche HTTPS-MP4-URL kopiert!",
   "transcription": {

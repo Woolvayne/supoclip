@@ -666,9 +666,10 @@ def get_video_transcript(
 ) -> str:
     """Get a video transcript using the configured provider.
 
-    Dispatches to AssemblyAI, local Whisper, or YouTube captions based on
-    ``TRANSCRIPTION_PROVIDER``. ``source_url`` enables the youtube_captions
-    provider, which needs the original URL rather than a local file path.
+    Dispatches to Groq, AssemblyAI, or YouTube captions based on
+    ``TRANSCRIPTION_PROVIDER``. Local Whisper is intentionally not an active
+    provider. ``source_url`` enables the youtube_captions provider, which needs
+    the original URL rather than a local file path.
     """
     logger.info(f"Getting transcript for: {video_path}")
     runtime_config = get_config()
@@ -698,7 +699,11 @@ def get_video_transcript(
 
 
 def local_whisper_available() -> bool:
-    """True when a local Whisper model can run (the slow, CPU-only path)."""
+    """True when the retained local-Whisper package is installed.
+
+    This is diagnostic only: local Whisper is no longer an enabled
+    transcription provider or fallback.
+    """
     return bool(_WHISPER_AVAILABLE)
 
 
@@ -709,24 +714,13 @@ def _run_provider_timed(
     source_url: Optional[str],
     runtime_config,
 ) -> str:
-    """Run one provider and log how long it took.
-
-    Without this, "the task is slow" is unattributable: local Whisper and Groq
-    look identical in the log except for the elapsed time.
-    """
+    """Run one provider and log how long it took."""
     started = time.perf_counter()
     transcript = _run_transcription_provider(
         provider, video_path, speech_model, source_url, runtime_config
     )
     elapsed = time.perf_counter() - started
-    if provider == "whisper":
-        logger.warning(
-            "[transcription] local Whisper took %.1fs - this is the slow path. "
-            "A Groq key (GROQ_API_KEY) transcribes the same audio roughly 100x faster.",
-            elapsed,
-        )
-    else:
-        logger.info("[transcription] %s took %.1fs", provider, elapsed)
+    logger.info("[transcription] %s took %.1fs", provider, elapsed)
     return transcript
 
 
@@ -737,11 +731,11 @@ def _run_transcription_provider(
     source_url: Optional[str],
     runtime_config,
 ) -> str:
-    """Run one transcription provider by name."""
+    """Run one enabled transcription provider by name."""
     if provider == "groq":
         return _get_transcript_with_groq(video_path, runtime_config)
-    if provider == "whisper":
-        return _get_transcript_with_whisper(video_path, runtime_config)
+    if provider == "assemblyai":
+        return _get_transcript_with_assemblyai(video_path, speech_model, runtime_config)
     if provider == "youtube_captions":
         if not source_url:
             raise ValueError(
@@ -749,43 +743,44 @@ def _run_transcription_provider(
                 "Pass source_url to get_video_transcript()."
             )
         return _get_transcript_with_youtube_captions(source_url)
-    return _get_transcript_with_assemblyai(video_path, speech_model, runtime_config)
+    if provider == "whisper":
+        raise ValueError(
+            "The local Whisper transcription provider is disabled. "
+            "Use TRANSCRIPTION_PROVIDER=groq, assemblyai, or youtube_captions."
+        )
+    raise ValueError(f"Unknown transcription provider: {provider}")
 
 
 def _resolve_transcription_fallback(provider: str, runtime_config) -> Optional[str]:
-    """Backup provider for a failed primary attempt, or None when unusable."""
-    configured = getattr(runtime_config, "transcription_fallback_provider", "whisper")
+    """Backup provider for a failed primary attempt, or None when unusable.
+
+    Local Whisper is deliberately never returned. Old ``whisper`` fallback
+    configuration therefore disables the fallback rather than using the CPU.
+    """
+    configured = getattr(runtime_config, "transcription_fallback_provider", "none")
     if configured in (None, "", "none"):
         return None
-
-    candidates = [configured]
     if configured == "whisper":
-        candidates.append("assemblyai")
-    elif configured == "assemblyai":
-        candidates.append("whisper")
+        logger.warning(
+            "Ignoring TRANSCRIPTION_FALLBACK_PROVIDER=whisper: local Whisper "
+            "is disabled, so this task has no transcription fallback."
+        )
+        return None
+    if configured == provider:
+        return None
 
-    for candidate in candidates:
-        if candidate == provider:
-            continue
-        if candidate == "whisper":
-            if _WHISPER_AVAILABLE:
-                return "whisper"
-            logger.warning(
-                "Whisper is the configured fallback but the package is not installed"
-            )
-            continue
-        if candidate == "assemblyai":
-            if getattr(runtime_config, "assembly_ai_api_key", None):
-                return "assemblyai"
-            logger.warning(
-                "AssemblyAI is the configured fallback but ASSEMBLY_AI_API_KEY is empty"
-            )
-            continue
-        if candidate == "groq":
-            if getattr(runtime_config, "groq_api_key", None):
-                return "groq"
-            logger.warning("Groq is the configured fallback but GROQ_API_KEY is empty")
-            continue
+    if configured == "assemblyai":
+        if getattr(runtime_config, "assembly_ai_api_key", None):
+            return "assemblyai"
+        logger.warning(
+            "AssemblyAI is the configured fallback but ASSEMBLY_AI_API_KEY is empty"
+        )
+        return None
+    if configured == "groq":
+        if getattr(runtime_config, "groq_api_key", None):
+            return "groq"
+        logger.warning("Groq is the configured fallback but GROQ_API_KEY is empty")
+        return None
     return None
 
 

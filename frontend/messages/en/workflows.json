@@ -41,7 +41,7 @@
   "lengthLong": "Long (60–120s)",
   "captionTemplateLabel": "Caption style",
   "subtitlesToggle": "Burn in animated captions",
-  "watermarkToggle": "Include the channel credit in the video (“Credit: YouTube · Channel”) and in the caption",
+  "watermarkToggle": "Show the channel credit in the video (YouTube logo + channel name) and in the caption",
   "webhookLabel": "Optional Webhook (Discord / n8n / Make — zero account setup)",
   "webhookPlaceholder": "https://discord.com/api/webhooks/... or custom HTTPS URL",
   "webhookHint": "Sends ready clips with AI titles & hashtags straight to Discord or your automation.",

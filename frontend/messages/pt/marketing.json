@@ -95,7 +95,7 @@
       "label": "Guia de auto-hospedagem",
       "eyebrow": "Guia de auto-hospedagem",
       "title": "Auto-hospede o SupoClip com Docker Compose",
-      "description": "Requisitos, variáveis de ambiente, primeira inicialização, uma instalação totalmente local e checagens de produção."
+      "description": "Requisitos, variáveis de ambiente, primeira inicialização, Groq com Ollama local e checagens de produção."
     },
     "blog_supoclip_vs_opusclip": {
       "label": "SupoClip vs OpusClip",
@@ -637,7 +637,7 @@
       },
       "providers": {
         "question": "O auto-hospedamento aceita os mesmos idiomas?",
-        "answer": "A cobertura depende do provedor de transcrição configurado. O AssemblyAI com Universal-2 usa a lista acima; o Whisper local depende do modelo instalado. O provedor de legendas do YouTube depende das legendas disponíveis para o vídeo e exige uma fonte do YouTube. O provedor de análise com IA é configurado separadamente."
+        "answer": "A cobertura depende do provedor de transcrição configurado. Groq e AssemblyAI usam os idiomas dos modelos selecionados; as legendas do YouTube dependem das legendas disponíveis para o vídeo e exigem uma fonte do YouTube. O provedor Whisper local está desativado. O provedor de análise com IA é configurado separadamente."
       }
     }
   }

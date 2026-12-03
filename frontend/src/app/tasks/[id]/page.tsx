@@ -72,6 +72,7 @@ import {
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import Link from "next/link";
+import Image from "next/image";
 import { ClipTile, ClipFocus, ProcessingPanel, ProcessingSlots, EmptyState, clipProgressFromMessage, sourceTimestamp } from "@/components/app/clip-wall";
 import { orderedParts, seriesPartTotal, SeriesView, unfinishedSeries } from "@/components/app/series-view";
 import { HeroClipView } from "@/components/app/hero-clip-view";
@@ -1231,9 +1232,22 @@ export default function TaskPage() {
                   <TooltipTrigger asChild>
                     <span
                       data-testid="source-credit-badge"
-                      className="inline-flex max-w-[220px] items-center truncate rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                      className="inline-flex max-w-[220px] items-center gap-1.5 truncate rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
                     >
-                      {t("sourceCreditBadge", { channel: task.source_channel })}
+                      {videoSourceKind(task.source_type) === "youtube" ? (
+                        <>
+                          <Image
+                            src="/images/youtube-logo.png"
+                            alt=""
+                            width={390}
+                            height={275}
+                            className="h-3.5 w-auto shrink-0"
+                          />
+                          <span className="truncate">{task.source_channel}</span>
+                        </>
+                      ) : (
+                        t("sourceCreditBadge", { channel: task.source_channel })
+                      )}
                     </span>
                   </TooltipTrigger>
                   <TooltipContent>

@@ -131,9 +131,16 @@ the full timeline. Create a key at <https://console.groq.com/keys> and set
 
 ```env
 TRANSCRIPTION_PROVIDER=groq
-TRANSCRIPTION_FALLBACK_PROVIDER=whisper
+TRANSCRIPTION_FALLBACK_PROVIDER=none
 GROQ_API_KEY=gsk_...
 ```
+
+The available providers are `groq`, `assemblyai`, and `youtube_captions`.
+The local Whisper implementation and Python package are still present, but
+`whisper` is no longer a selectable provider. An old
+`TRANSCRIPTION_PROVIDER=whisper` value is migrated to Groq, and an old
+`TRANSCRIPTION_FALLBACK_PROVIDER=whisper` disables the fallback instead of
+using the CPU. `SUPOCLIP_FORCE_LOCAL_WHISPER` no longer enables anything.
 
 An existing Groq key does not have to be copied: SupoClip reads `GROQ_API_KEY`
 first, then `GROQ_KEY`, `GROQ_API_TOKEN` and `GROQ_TOKEN`, then
@@ -143,14 +150,8 @@ stored in Admin -> Runtime settings. The self-host script also recovers a
 previous entry keeps working. Startup logs one line with the active provider,
 fallback and whether a Groq key was found, and `GET /health/transcription`
 reports the same state as JSON - `provider`, `fallback`, `groq_key` (true/false,
-never the key itself) and `slow`, which is true while local Whisper is in use.
-The self-host launcher prints that line at the end of every update and turns it
-red instead of green when transcription still runs on the CPU.
-
-The launcher no longer writes `TRANSCRIPTION_PROVIDER=whisper` when it cannot
-find a key in the environment: it leaves the variable unset so the backend can
-use a key that is stored in Admin -> Runtime settings. To pin local Whisper on
-purpose, set `SUPOCLIP_FORCE_LOCAL_WHISPER=1` next to `TRANSCRIPTION_PROVIDER=whisper`.
+never the key itself), `slow`, and whether the retained local-Whisper package is
+installed. The self-host launcher prints that state at the end of every update.
 
 The easiest way on a Windows/WSL self-host is `scripts/selfhost/GroqKey-setzen.bat`:
 copy the key, double-click the file as admin, and it writes
@@ -163,16 +164,15 @@ Precedence: `GROQ_API_KEY`/`GROQ_KEY` from the environment, then Admin -> Runtim
 settings, then the key file, then `OPENAI_API_KEY` when `OPENAI_BASE_URL` points
 at Groq. `GET /health/transcription` reports the winner as `groq_key_source`.
 
-A key stored in Admin -> Runtime settings or in the key file also wins over a
-stale `TRANSCRIPTION_PROVIDER=whisper` that an older launcher left in the service
-environment: the backend logs `Ignoring TRANSCRIPTION_PROVIDER=whisper from the
-environment: a Groq key is stored in the admin settings` and transcribes through
-Groq. `SUPOCLIP_FORCE_LOCAL_WHISPER=1` still keeps it local.
+An old `TRANSCRIPTION_PROVIDER=whisper` value logs a migration warning and uses
+Groq. If no Groq key exists but an AssemblyAI key does, the resolver can still
+choose AssemblyAI; without any cloud credentials the task fails instead of
+falling back to local transcription.
 
-`TRANSCRIPTION_FALLBACK_PROVIDER` decides what happens when Groq runs out of
-quota or returns an error: `whisper` (default) transcribes locally, `assemblyai`
-uses your AssemblyAI credits, and `none` fails the task instead. AssemblyAI and
-local Whisper are still available by name.
+`TRANSCRIPTION_FALLBACK_PROVIDER` decides what happens when the primary provider
+runs out of quota or returns an error: `assemblyai` uses your AssemblyAI
+credits, `groq` uses your Groq key, and `none` (the default) fails the task
+instead. The old `whisper` fallback is disabled.
 `BACKEND_CPU_ONLY` avoids NVIDIA downloads. It does not enable Apple GPU
 acceleration. GPU deployments should retain `BACKEND_CPU_ONLY=false` and their
 existing GPU runtime configuration. Local Python users can select

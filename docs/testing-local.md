@@ -28,7 +28,9 @@ export YOUTUBE_DOWNLOAD_PROVIDER=yt_dlp YOUTUBE_METADATA_PROVIDER=yt_dlp
 export YOUTUBE_PROXY_URL='' YOUTUBE_POT_PROVIDER_URL=''
 export APIFY_API_TOKEN='' RAPIDAPI_YOUTUBE_API_KEY='' YOUTUBE_DATA_API_KEY='' GOOGLE_API_KEY=''
 unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
-export TRANSCRIPTION_PROVIDER=whisper WHISPER_MODEL=base
+export TRANSCRIPTION_PROVIDER=groq
+export TRANSCRIPTION_FALLBACK_PROVIDER=none
+export GROQ_API_KEY=gsk_your_key
 export LLM=ollama:YOUR_INSTALLED_MODEL
 export OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
 export NEXT_PUBLIC_APP_URL=http://127.0.0.1:3100
@@ -37,7 +39,7 @@ export CORS_ORIGINS=http://127.0.0.1:3100
 
 Use a fresh database with no admin runtime overrides, so the empty Apify token also
 disables fallback. Leave email, Discord and billing credentials unset. The test run
-uses yt-dlp, Whisper and Ollama; no hosted AI keys are required.
+uses yt-dlp, Groq transcription and Ollama; a Groq API key is required.
 
 In separate terminals, from `backend/`:
 
@@ -142,11 +144,12 @@ mkdir -p ../tmp/retry-live
   'https://www.youtube.com/watch?v=kCmyxaBRv8o'
 export RETRY_LIVE_SOURCE="$(realpath ../tmp/retry-live/source.mp4)"
 export RETRY_LIVE_ARTIFACTS="$(realpath ../tmp/retry-live)"
+export RETRY_LIVE_GROQ_API_KEY=gsk_your_key
 export RETRY_LIVE_LLM=ollama:YOUR_INSTALLED_MODEL
 .venv/bin/pytest tests/live/test_retry_media.py -s --no-cov
 ```
 
-These two opt-in tests use local Whisper (`base`), local Ollama on port 11434,
+These two opt-in tests use Groq transcription, local Ollama on port 11434,
 local media storage, and disabled completion notifications. The first requires a
 source yielding at least two selected clips. It injects a failure after transcription,
 a partial render failure, and cancellation after rendering; it deletes transcript

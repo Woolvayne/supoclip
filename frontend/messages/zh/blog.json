@@ -135,13 +135,13 @@
       "h1": "1. 你可以按内容来塑造流程",
       "p1": "播客工作室和教育频道可能想要很不一样的短片。有了 SupoClip，源码访问让技术团队按编辑需要调整选择逻辑、字幕行为和处理步骤。你可以查看系统如何工作，并在自己的部署里开发改动。这种灵活性是 SupoClip 相对于完全依赖托管产品设置的最大优势。",
       "h2": "2. 你选择应用跑在哪里",
-      "p2": "自托管让你控制应用的基础设施、存储配置和维护节奏。你可以把剪辑放进已有的生产环境，并保留由你管理的部署。如果使用云端转写或托管 LLM，这些提供方仍会收到它们需要的数据。改用本地 Whisper 和 Ollama，分析也会留在你自己的硬件上。",
+      "p2": "自托管让你控制应用的基础设施、存储配置和维护节奏。你可以把剪辑放进已有的生产环境，并保留由你管理的部署。如果使用云端转写或托管 LLM，这些提供方仍会收到它们需要的数据。本地 Ollama 让短片分析留在你的硬件上；转写使用 Groq、AssemblyAI 或 YouTube 字幕。",
       "h3": "3. 你可以实际选择 AI 提供方",
-      "p3": "SupoClip 支持 Google、OpenAI、Anthropic 和本地 Ollama 模型的 LLM 配置。你可以按自己的内容和预算评估提供方。转写默认使用 AssemblyAI，也可以换成本地 Whisper；对 YouTube 链接，还可以用已有字幕。<guide>自托管指南</guide>会带你完成完全本地的安装。",
+      "p3": "SupoClip 支持 Google、OpenAI、Anthropic 和本地 Ollama 模型的 LLM 配置。你可以按自己的内容和预算评估提供方。转写使用 Groq、AssemblyAI 或 YouTube 字幕。<guide>自托管指南</guide>介绍了如何把云端转写和本地短片选择结合起来。",
       "h4": "4. 剪辑流程可以长进你自己的工具",
       "p4": "SupoClip 包含 REST API 和 MCP 服务器。开发者可以把剪辑接到其他应用或兼容的 AI 客户端，而不必把浏览器当作唯一入口。对处理客户反复录像的机构来说，这留出空间，围绕自己的审看过程搭建可重复的流程。<api>API 参考</api>说明了可用的端点。",
       "figureCaption": "自托管时你控制什么",
-      "figureNote": "云端提供方是可选的：Whisper 和 Ollama 把转写和短片选择留在本地。",
+      "figureNote": "转写使用 Groq、AssemblyAI 或 YouTube 字幕；Ollama 让短片选择留在本地。",
       "yours": {
         "heading": "你的部署",
         "li1": "应用和源代码",
@@ -150,7 +150,7 @@
       },
       "connected": {
         "heading": "连接的 AI 服务",
-        "li1": "AssemblyAI 或本地 Whisper",
+        "li1": "Groq、AssemblyAI 或 YouTube 字幕",
         "li2": "托管 LLM 或本地 Ollama",
         "li3": "提供方费用和数据流向"
       }
@@ -234,7 +234,7 @@
     "introNote": "本页不评价短片质量、字幕准确性或处理速度。要比较这些，请看<test>如何自己做测试</test>。",
     "verdict": {
       "heading": "简短回答",
-      "supoclip": "<strong>选 SupoClip</strong>，如果你想自托管、查看或修改代码、自己选择 AI 模型（包括完全本地的），或导出时不要水印。",
+      "supoclip": "<strong>选 SupoClip</strong>，如果你想自托管、查看或修改代码、自己选择 AI 模型（包括用于短片选择的本地 Ollama），或导出时不要水印。",
       "opusclip": "<strong>选 OpusClip</strong>，如果你想要一个不用自己部署的托管产品，并且想从免费方案开始。"
     },
     "comparison": {
@@ -269,7 +269,7 @@
       },
       "transcription": {
         "label": "转写",
-        "supoclip": "AssemblyAI、本地 Whisper，或 YouTube 字幕"
+        "supoclip": "Groq、AssemblyAI 或 YouTube 字幕"
       },
       "automation": {
         "label": "自动化",
@@ -279,11 +279,11 @@
     "pricing": {
       "heading": "定价模式：额度、方案，还是你自己的基础设施",
       "p1": "OpusClip 的<plans>方案与额度文章</plans>描述了用额度计算处理分钟的付费方案，以及一个免费方案。它的<watermark>水印文章</watermark>写明免费方案的导出可能带有 OpusClip 水印。方案价格和额度数量会变，所以请查看 OpusClip 当前的定价页，不要依赖抄进博客的数字。",
-      "p2": "SupoClip 有两条路。托管应用有 <pro>{proName}</pro>，每月 ${proPrice}，每月 {proLimit} 小时 720p 视频；以及 <scale>{scaleName}</scale>，每月 ${scalePrice}，每月 {scaleLimit} 小时 1080p 视频，按年付费可免费两个月。没有免费的托管方案；处理视频需要订阅。自托管这条路是没有方案上限的免费软件。你为服务器和所配置的 AI API 付费，<guide>自托管指南</guide>展示了一种完全本地、没有按次 AI 费用的安装。"
+      "p2": "SupoClip 有两条路。托管应用有 <pro>{proName}</pro>，每月 ${proPrice}，每月 {proLimit} 小时 720p 视频；以及 <scale>{scaleName}</scale>，每月 ${scalePrice}，每月 {scaleLimit} 小时 1080p 视频，按年付费可免费两个月。没有免费的托管方案；处理视频需要订阅。自托管这条路是没有方案上限的免费软件。你为服务器和所配置的 AI API 付费，<guide>自托管指南</guide>介绍了如何把 Groq 转写与本地 Ollama 短片选择结合起来。"
     },
     "chooseSupoclip": {
       "heading": "什么时候 SupoClip 更合适",
-      "li1": "<strong>你需要控制视频去向。</strong>自托管把应用、数据库和渲染出的短片留在你的基础设施上。用 Whisper 和 Ollama 时，转写和短片选择也在本地运行。",
+      "li1": "<strong>你需要控制视频去向。</strong>自托管把应用、数据库和渲染出的短片留在你的基础设施上。用 Ollama 时，短片选择可以在本地运行；转写使用 Groq、AssemblyAI 或 YouTube 字幕。",
       "li2": "<strong>你有大量旧内容。</strong>自托管安装没有每月视频上限。吞吐量取决于你的硬件和提供方限制。",
       "li3": "<strong>你想改变短片的挑选方式。</strong>选择提示词、评分、字幕模板和渲染都在仓库里。",
       "li4": "<strong>你在把剪辑接到另一个工具里。</strong>API 密钥、REST API 和 MCP 服务器让脚本和 AI 智能体创建并下载短片。"
@@ -311,17 +311,17 @@
   },
   "self-host-supoclip-docker": {
     "title": "如何用 Docker Compose 自托管 SupoClip",
-    "description": "自托管开源 AI 视频剪辑工具 SupoClip：环境要求、.env 配置、完全本地的 Whisper + Ollama 方案、首次运行检查，以及生产检查清单。",
+    "description": "自托管开源 AI 视频剪辑工具 SupoClip：环境要求、.env 配置、Groq 转写与本地 Ollama 短片选择、首次运行检查，以及生产检查清单。",
     "eyebrow": "自托管指南",
     "category": "指南",
     "readingTime": "9 分钟阅读",
-    "summary": "仓库 Docker Compose 栈的实用讲解：每个服务做什么、你需要哪些密钥、如何不靠云端 AI 运行，以及上生产前要加固什么。",
+    "summary": "仓库 Docker Compose 栈的实用讲解：每个服务做什么、你需要哪些密钥、如何把云端转写和本地 Ollama 模型结合起来，以及上生产前要加固什么。",
     "breadcrumb": "自托管 SupoClip",
     "toc": {
       "stack": "你运行什么",
       "requirements": "要求",
       "install": "安装",
-      "local": "完全本地的 AI",
+      "local": "本地短片选择",
       "verify": "验证",
       "production": "生产检查清单",
       "upgrade": "升级与备份",
@@ -330,15 +330,15 @@
     "faqs": {
       "0": {
         "question": "自托管的 SupoClip 免费吗？",
-        "answer": "SupoClip 允许非商业用途的自托管和分支；个人创作者也可以自托管，为自己的变现频道制作短片。公司、代理机构、客户委托工作和付费托管须事先获得 Shiori LLC 的书面许可。你仍然要为自己的硬件或服务器，以及所配置的云端转写或 LLM 用量付费。Whisper + Ollama 可以避免按次 AI 费用，但需要足够的本地算力。"
+        "answer": "SupoClip 允许非商业用途的自托管和分支；个人创作者也可以自托管，为自己的变现频道制作短片。公司、代理机构、客户委托工作和付费托管须事先获得 Shiori LLC 的书面许可。你仍然要为自己的硬件或服务器，以及所配置的云端转写或 LLM 用量付费。Ollama 可以避免按次 LLM 费用，但需要足够的本地算力。"
       },
       "1": {
         "question": "SupoClip 能完全不用云端 AI 服务吗？",
-        "answer": "可以，就短片分析而言。设置 TRANSCRIPTION_PROVIDER=whisper 以本地转写，并用 LLM=ollama:<model> 用本地模型选择短片。下载 YouTube 链接仍然需要联网；上传的文件不需要。可选的 B-roll 使用 Pexels API。"
+        "answer": "只能用于短片分析。设置 LLM=ollama:<model> 以在本地选择短片。转写使用 Groq、AssemblyAI 或 YouTube 字幕；本地 Whisper 提供方已停用。下载 YouTube 链接仍然需要联网；上传的文件不需要。可选的 B-roll 使用 Pexels API。"
       },
       "2": {
         "question": "我需要 GPU 吗？",
-        "answer": "不需要。.env.example 模板设置 BACKEND_CPU_ONLY=true，这会安装仅 CPU 的 PyTorch。仅 CPU 的 Whisper 转写比云端 API 慢，所以长视频在一般硬件上会花更长时间。"
+        "answer": "不需要。.env.example 模板设置 BACKEND_CPU_ONLY=true，这会安装仅 CPU 的 PyTorch。本地 Whisper 已停用；Ollama 可以在 CPU 上运行，不过 GPU 可能加快本地短片分析。"
       },
       "3": {
         "question": "它能在 Apple Silicon 上运行吗？",
@@ -389,7 +389,7 @@
     "requirements": {
       "heading": "要求",
       "li1": "<strong>Docker</strong>，带 Compose v2（<code>docker compose</code>）或独立的 <code>docker-compose</code>，外加 Git。",
-      "li2": "<strong>一个转写来源</strong>，用 <code>TRANSCRIPTION_PROVIDER</code> 设置：<code>groq</code>（默认，免费额度，带逐词时间戳，需要 <code>GROQ_API_KEY</code>）、<code>whisper</code>（本地，无需密钥）、<code>assemblyai</code>（需要 <code>ASSEMBLY_AI_API_KEY</code>）或 <code>youtube_captions</code>（仅 YouTube 链接）。",
+      "li2": "<strong>一个转写来源</strong>，用 <code>TRANSCRIPTION_PROVIDER</code> 设置：<code>groq</code>（默认，免费额度，带逐词时间戳，需要 <code>GROQ_API_KEY</code>）、<code>assemblyai</code>（需要 <code>ASSEMBLY_AI_API_KEY</code>）或 <code>youtube_captions</code>（仅 YouTube 链接）。本地 <code>whisper</code> 提供方已停用。",
       "li3": "<strong>一个用来选择短片的 LLM</strong>，用 <code>LLM=provider:model</code> 设置：OpenAI、Google、Anthropic、OpenRouter（各自需要 API 密钥），或本地的 <code>ollama:</code> 模型。",
       "li4": "<strong>可选：</strong>用于 B-roll 叠加的 <code>PEXELS_API_KEY</code>。",
       "note": "第一次构建镜像会下载 Python 和 Node 依赖。<quickstart>快速开始</quickstart>估计要 5–10 分钟；实际取决于你的网络和 CPU。"
@@ -406,8 +406,8 @@
       "open": "打开 <code>http://localhost:3107</code>，创建账号，然后粘贴 YouTube、Twitch 或 Kick 链接或上传文件。API 文档在 <code>http://localhost:8000/docs</code>。"
     },
     "local": {
-      "heading": "选项：完全本地的转写和短片选择",
-      "intro": "要把转写和分析留在你自己的硬件上，把本地 Whisper 和一个 Ollama 模型结合起来：",
+      "heading": "选项：用 Ollama 在本地选择短片",
+      "intro": "转写使用 Groq。把它和一个 Ollama 模型结合起来，让短片分析留在你自己的硬件上：",
       "worker": "worker 是在自己的容器里调用 Ollama 的，所以 Ollama 必须从容器里能连上，而不只是从你的 shell。具体做法取决于 Ollama 跑在哪里：",
       "desktopHeading": "Ollama 在主机上，配合 Docker Desktop（macOS、Windows）",
       "desktop": "不用额外设置。Docker Desktop 会把 <code>host.docker.internal</code> 转到主机，所以把 <code>OLLAMA_BASE_URL</code> 留空，并用 <code>ollama pull gpt-oss:20b</code> 拉取模型。",
@@ -419,7 +419,7 @@
       "labelOverride": "docker-compose.override.yml（合并进你已有的 override）",
       "labelEnvTerminal": ".env 和终端",
       "whichever": "无论哪种设置，提交视频前都先从 worker 里面测一次。检查寻找的是 <code>gpt-oss:20b</code>，因为那是示例 <code>LLM</code> 值里的模型。如果你选了别的模型，就换成 <code>LLM</code> 设置里 <code>ollama:</code> 后面的准确名称。Ollama 会把没有标签拉取的模型列成 <code>name:latest</code>，检查时也要用这个形式。",
-      "ready": "<code>model ready</code> 表示 worker 能连上 Ollama，而且你查找的模型已经安装。没有任何输出，表示连接失败或模型缺失，所以去掉 <code>grep</code> 再跑一次，看是哪一种。更小的 Whisper 模型用准确度换速度，短片质量取决于 LLM。在把整个旧内容都换过去之前，先在一条你熟悉的录像上比较本地模型和托管模型。"
+      "ready": "<code>model ready</code> 表示 worker 能连上 Ollama，而且你查找的模型已经安装。没有任何输出，表示连接失败或模型缺失，所以去掉 <code>grep</code> 再跑一次，看是哪一种。短片质量取决于 LLM。在把整个旧内容都换过去之前，先在一条你熟悉的录像上比较本地模型和托管模型。"
     },
     "verify": {
       "heading": "验证安装",
@@ -499,7 +499,7 @@
     "different": {
       "heading": "SupoClip 的不同之处",
       "p1": "SupoClip 不只是托管编辑器外面的薄包装。它是一套完整的开源剪辑应用，有 FastAPI 后端、Next.js 前端、后台 worker、转写、AI 评分、跟随人脸的竖屏重构图、字幕样式和导出预设。",
-      "p2": "取舍因此很清楚。你承担安装，但获得所有权。你可以查看代码、按自己的流程改它，并决定用哪些托管 AI 提供方或本地模型。<guide>自托管指南</guide>会带你完成安装，包括完全本地的 Whisper + Ollama 方案。"
+      "p2": "取舍因此很清楚。你承担安装，但获得所有权。你可以查看代码、按自己的流程改它，并决定用哪些托管 AI 提供方或本地模型。<guide>自托管指南</guide>会带你完成安装，包括 Groq 转写与本地 Ollama 短片选择。"
     },
     "compare": {
       "heading": "SupoClip 与 OpusClip",

@@ -374,11 +374,14 @@ def create_app(
         hint = None
         if slow:
             hint = (
-                "Local Whisper runs on the CPU and takes about as long as the video. "
-                "Store a free Groq key (GROQ_API_KEY, no credit card) in .secrets.env or "
-                "in Settings -> admin runtime settings to transcribe roughly 100x faster."
-                if not groq_key
-                else "Groq is configured but this process still uses local Whisper; check TRANSCRIPTION_PROVIDER."
+                "Local Whisper is disabled as a transcription provider. "
+                "Set TRANSCRIPTION_PROVIDER=groq and configure GROQ_API_KEY."
+            )
+        elif provider == "groq" and not groq_key:
+            hint = (
+                "Groq is selected but GROQ_API_KEY is missing. Add the key in "
+                ".secrets.env or Settings -> admin runtime settings; local "
+                "Whisper is not available as a fallback."
             )
         from .config import DEFAULT_GROQ_KEY_FILE
 
@@ -391,7 +394,9 @@ def create_app(
             "groq_key_source": key_source,
             "groq_key_file": DEFAULT_GROQ_KEY_FILE,
             "groq_model": getattr(config, "groq_transcription_model", None),
-            "local_whisper": local_whisper_available(),
+            # The package may still be installed, but it is not a provider.
+            "local_whisper": False,
+            "local_whisper_installed": local_whisper_available(),
             "slow": slow,
             "hint": hint,
         }

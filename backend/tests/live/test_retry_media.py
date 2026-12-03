@@ -1,7 +1,8 @@
-"""Opt-in recovery test with real Whisper, Ollama, ffmpeg and PostgreSQL.
+"""Opt-in recovery test with Groq transcription, Ollama, ffmpeg and PostgreSQL.
 
-Set RETRY_LIVE_SOURCE to a video downloaded directly with yt-dlp and
-RETRY_LIVE_ARTIFACTS to an output directory. No hosted providers are used.
+Set RETRY_LIVE_SOURCE to a video downloaded directly with yt-dlp,
+RETRY_LIVE_ARTIFACTS to an output directory and RETRY_LIVE_GROQ_API_KEY to a
+Groq key. Clip analysis stays on local Ollama.
 """
 
 import hashlib
@@ -26,7 +27,10 @@ from src import youtube_utils
 from tests.fixtures.factories import create_source, create_task, create_user
 
 
-pytestmark = pytest.mark.skipif(not os.getenv("RETRY_LIVE_SOURCE"), reason="opt-in real media/provider test")
+pytestmark = pytest.mark.skipif(
+    not os.getenv("RETRY_LIVE_SOURCE") or not os.getenv("RETRY_LIVE_GROQ_API_KEY"),
+    reason="opt-in real media/provider test",
+)
 
 
 def digest(path):
@@ -57,8 +61,9 @@ def local_config(root):
     config.youtube_max_height = 480
     config.apify_api_token = ""
     config.rapidapi_youtube_api_key = ""
-    config.transcription_provider = "whisper"
-    config.whisper_model = "base"
+    config.transcription_provider = "groq"
+    config.groq_api_key = os.environ["RETRY_LIVE_GROQ_API_KEY"]
+    config.transcription_fallback_provider = "none"
     config.transcription_language = None
     config.llm = os.getenv("RETRY_LIVE_LLM", "ollama:qwen3.8:27b")
     assert config.llm.startswith("ollama:"), "Live recovery test only permits local Ollama"

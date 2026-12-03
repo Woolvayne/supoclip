@@ -197,7 +197,7 @@
       },
       "1": {
         "question": "¿SupoClip puede usar un modelo de lenguaje local?",
-        "answer": "Sí. SupoClip admite Ollama para elegir clips, y TRANSCRIPTION_PROVIDER=whisper transcribe en local en lugar de llamar a AssemblyAI."
+        "answer": "Sí. SupoClip admite Ollama para la selección local de clips. La transcripción usa Groq, AssemblyAI o subtítulos de YouTube; el proveedor local Whisper está desactivado."
       },
       "2": {
         "question": "¿SupoClip exige Docker?",

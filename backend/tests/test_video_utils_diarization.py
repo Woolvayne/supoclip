@@ -204,7 +204,7 @@ class VideoUtilsDiarizationTests(unittest.TestCase):
             ["universal-3-5-pro", "universal-2"],
         )
 
-    def test_get_video_transcript_dispatches_to_whisper(self):
+    def test_legacy_whisper_helper_still_formats_word_timings(self):
         whisper_result = {
             "text": "Hello there. General Kenobi.",
             "segments": [
@@ -229,17 +229,21 @@ class VideoUtilsDiarizationTests(unittest.TestCase):
         }
 
         mock_config = SimpleNamespace(
-            transcription_provider="whisper",
+            transcription_provider="groq",
             whisper_model="base",
             transcription_language="",
         )
-        with patch("src.media.transcription.get_config", return_value=mock_config), patch(
+        with patch(
             "src.media.transcription.transcribe_with_whisper", return_value=whisper_result
         ) as mock_transcribe:
             with tempfile.TemporaryDirectory() as temp_dir:
                 video_path = Path(temp_dir) / "sample.mp4"
                 video_path.touch()
-                result = video_utils.get_video_transcript(video_path)
+                # The local implementation stays importable for a future
+                # re-enable, but it is no longer reachable via a provider name.
+                result = video_utils._get_transcript_with_whisper(
+                    video_path, mock_config
+                )
 
         self.assertIn("Hello there.", result)
         self.assertIn("General Kenobi.", result)

@@ -135,13 +135,13 @@
       "h1": "1. Puedes moldear el flujo alrededor de tu contenido",
       "p1": "Un estudio de pódcast y un canal educativo pueden querer clips muy distintos. Con SupoClip, el acceso al código permite que un equipo técnico adapte la lógica de selección, el comportamiento de los subtítulos y los pasos de procesamiento a sus necesidades editoriales. Puedes ver cómo funciona el sistema y desarrollar cambios en tu propio despliegue. Esa flexibilidad es la mayor ventaja de SupoClip frente a depender por completo de los ajustes de un producto alojado.",
       "h2": "2. Tú eliges dónde corre la aplicación",
-      "p2": "Autoalojar te da control sobre la infraestructura de la aplicación, la configuración de almacenamiento y el calendario de mantenimiento. Puedes integrar el recorte en un entorno de producción que ya tienes y conservar un despliegue que administras. Si usas transcripción en la nube o un LLM alojado, esos proveedores igual reciben los datos que necesitan. Pasar a Whisper y Ollama locales mantiene ese análisis también en tu propio hardware.",
+      "p2": "Autoalojar te da control sobre la infraestructura de la aplicación, la configuración de almacenamiento y el calendario de mantenimiento. Puedes integrar el recorte en un entorno de producción que ya tienes y conservar un despliegue que administras. Si usas transcripción en la nube o un LLM alojado, esos proveedores igual reciben los datos que necesitan. Ollama local mantiene el análisis de clips en tu hardware; la transcripción usa Groq, AssemblyAI o subtítulos de YouTube.",
       "h3": "3. Tienes una elección práctica de proveedores de IA",
-      "p3": "SupoClip admite configuraciones de LLM para modelos de Google, OpenAI, Anthropic y Ollama local. Eso te permite evaluar proveedores con tu propio contenido y presupuesto. La transcripción usa AssemblyAI de forma predeterminada y puede pasar a Whisper local o, en enlaces de YouTube, a los subtítulos que ya existen. La <guide>guía de autoalojamiento</guide> recorre una instalación totalmente local.",
+      "p3": "SupoClip admite configuraciones de LLM para modelos de Google, OpenAI, Anthropic y Ollama local. Eso te permite evaluar proveedores con tu propio contenido y presupuesto. La transcripción usa Groq, AssemblyAI o subtítulos de YouTube. La <guide>guía de autoalojamiento</guide> muestra cómo combinar transcripción en la nube con selección local de clips.",
       "h4": "4. Tu flujo de recorte puede crecer hacia tus propias herramientas",
       "p4": "SupoClip incluye una API REST y un servidor MCP. Quien desarrolla puede conectar el recorte a otras aplicaciones o a clientes de IA compatibles en lugar de tratar el navegador como la única entrada. Para una agencia que procesa grabaciones recurrentes de clientes, eso deja espacio para armar un flujo repetible alrededor de su propia revisión. La <api>referencia de la API</api> explica los endpoints disponibles.",
       "figureCaption": "Qué controlas cuando autoalojas",
-      "figureNote": "Los proveedores en la nube son opcionales: Whisper y Ollama mantienen la transcripción y la selección de clips en local.",
+      "figureNote": "La transcripción usa Groq, AssemblyAI o subtítulos de YouTube; Ollama mantiene la selección de clips en local.",
       "yours": {
         "heading": "Tu despliegue",
         "li1": "Aplicación y código fuente",
@@ -150,7 +150,7 @@
       },
       "connected": {
         "heading": "Servicios de IA conectados",
-        "li1": "AssemblyAI o Whisper local",
+        "li1": "Groq, AssemblyAI o subtítulos de YouTube",
         "li2": "LLM alojado u Ollama local",
         "li3": "Costos del proveedor y flujos de datos"
       }
@@ -234,7 +234,7 @@
     "introNote": "Esta página no califica la calidad de los clips, la exactitud de los subtítulos ni la velocidad de procesamiento. Para comparar eso, mira <test>cómo hacer tu propia prueba</test>.",
     "verdict": {
       "heading": "La respuesta corta",
-      "supoclip": "<strong>Elige SupoClip</strong> si quieres autoalojar, inspeccionar o modificar el código, elegir tus propios modelos de IA (incluidos los totalmente locales) o exportar sin marca de agua.",
+      "supoclip": "<strong>Elige SupoClip</strong> si quieres autoalojar, inspeccionar o modificar el código, elegir tus propios modelos de IA (incluido Ollama local para la selección de clips) o exportar sin marca de agua.",
       "opusclip": "<strong>Elige OpusClip</strong> si quieres un producto administrado que nunca tengas que desplegar y quieres empezar en un plan gratis."
     },
     "comparison": {
@@ -269,7 +269,7 @@
       },
       "transcription": {
         "label": "Transcripción",
-        "supoclip": "AssemblyAI, Whisper local o subtítulos de YouTube"
+        "supoclip": "Groq, AssemblyAI o subtítulos de YouTube"
       },
       "automation": {
         "label": "Automatización",
@@ -279,11 +279,11 @@
     "pricing": {
       "heading": "Modelo de precios: créditos frente a planes frente a tu propia infraestructura",
       "p1": "El <plans>artículo de planes y créditos</plans> de OpusClip describe planes de pago que usan créditos por minutos de procesamiento, más un plan gratis. Su <watermark>artículo de marca de agua</watermark> dice que las exportaciones del plan gratis pueden llevar una marca de agua de OpusClip. Los precios y las cantidades de créditos cambian, así que revisa la página de precios actual de OpusClip en lugar de confiar en números copiados en una entrada de blog.",
-      "p2": "SupoClip ofrece dos caminos. La app alojada tiene <pro>{proName}</pro> a ${proPrice}/mes por {proLimit} horas de vídeo en 720p y <scale>{scaleName}</scale> a ${scalePrice}/mes por {scaleLimit} horas en 1080p, con facturación anual y dos meses gratis. No hay un plan alojado gratis; procesar exige una suscripción. El camino autoalojado es software gratis sin límites de plan. Pagas el servidor y las API de IA que configures, y la <guide>guía de autoalojamiento</guide> muestra una instalación totalmente local sin tarifas de IA por solicitud."
+      "p2": "SupoClip ofrece dos caminos. La app alojada tiene <pro>{proName}</pro> a ${proPrice}/mes por {proLimit} horas de vídeo en 720p y <scale>{scaleName}</scale> a ${scalePrice}/mes por {scaleLimit} horas en 1080p, con facturación anual y dos meses gratis. No hay un plan alojado gratis; procesar exige una suscripción. El camino autoalojado es software gratis sin límites de plan. Pagas el servidor y las API de IA que configures, y la <guide>guía de autoalojamiento</guide> muestra cómo combinar la transcripción de Groq con la selección local de clips mediante Ollama."
     },
     "chooseSupoclip": {
       "heading": "Cuándo SupoClip encaja mejor",
-      "li1": "<strong>Necesitas control sobre adónde va el video.</strong> Autoalojar mantiene la app, la base de datos y los clips renderizados en tu infraestructura. Con Whisper y Ollama, la transcripción y la selección de clips también corren en local.",
+      "li1": "<strong>Necesitas control sobre adónde va el video.</strong> Autoalojar mantiene la app, la base de datos y los clips renderizados en tu infraestructura. Con Ollama, la selección de clips puede ejecutarse en local; la transcripción usa Groq, AssemblyAI o subtítulos de YouTube.",
       "li2": "<strong>Tienes un archivo grande.</strong> Las instalaciones autoalojadas no tienen un tope mensual de videos. El rendimiento depende de tu hardware y de los límites del proveedor.",
       "li3": "<strong>Quieres cambiar cómo se eligen los clips.</strong> El prompt de selección, el puntaje, las plantillas de subtítulos y el render están en el repositorio.",
       "li4": "<strong>Estás integrando el recorte en otra herramienta.</strong> Las claves de API, una API REST y un servidor MCP permiten que scripts y agentes de IA creen y descarguen clips."
@@ -311,17 +311,17 @@
   },
   "self-host-supoclip-docker": {
     "title": "Cómo autoalojar SupoClip con Docker Compose",
-    "description": "Autoaloja SupoClip, el recortador de video con IA de código abierto: requisitos, configuración de .env, una opción totalmente local con Whisper y Ollama, comprobaciones del primer arranque y una lista para producción.",
+    "description": "Autoaloja SupoClip, el recortador de video con IA de código abierto: requisitos, configuración de .env, transcripción con Groq y selección local de clips con Ollama, comprobaciones del primer arranque y una lista para producción.",
     "eyebrow": "Guía de autoalojamiento",
     "category": "Guía",
     "readingTime": "Lectura de 9 min",
-    "summary": "Un recorrido práctico de la pila Docker Compose del repositorio: qué hace cada servicio, qué claves necesitas, cómo correr sin IA en la nube y qué endurecer antes de producción.",
+    "summary": "Un recorrido práctico por la pila Docker Compose del repositorio: qué hace cada servicio, qué claves necesitas, cómo combinar la transcripción en la nube con un modelo Ollama local y qué reforzar antes de producción.",
     "breadcrumb": "Autoalojar SupoClip",
     "toc": {
       "stack": "Qué ejecutas",
       "requirements": "Requisitos",
       "install": "Instalar",
-      "local": "IA totalmente local",
+      "local": "Selección local de clips",
       "verify": "Verificar",
       "production": "Lista para producción",
       "upgrade": "Actualizaciones y copias",
@@ -330,15 +330,15 @@
     "faqs": {
       "0": {
         "question": "¿SupoClip autoalojado es gratis?",
-        "answer": "SupoClip permite el autoalojamiento y las bifurcaciones para fines no comerciales, y los creadores individuales pueden autoalojarlo para hacer clips para sus propios canales monetizados. Las empresas, las agencias, el trabajo para clientes y el alojamiento de pago requieren la autorización previa por escrito de Shiori LLC. Igual pagas tu propio hardware o servidor, y cualquier transcripción en la nube o uso de LLM que configures. Una instalación con Whisper y Ollama evita tarifas de IA por solicitud, pero necesita suficiente cómputo local."
+        "answer": "SupoClip permite el autoalojamiento y las bifurcaciones para fines no comerciales, y los creadores individuales pueden autoalojarlo para hacer clips para sus propios canales monetizados. Las empresas, las agencias, el trabajo para clientes y el alojamiento de pago requieren la autorización previa por escrito de Shiori LLC. Igual pagas tu propio hardware o servidor, y cualquier transcripción en la nube o uso de LLM que configures. Ollama evita tarifas de LLM por solicitud, pero necesita suficiente cómputo local."
       },
       "1": {
         "question": "¿SupoClip puede correr sin servicios de IA en la nube?",
-        "answer": "Sí, para el análisis de clips. Configura TRANSCRIPTION_PROVIDER=whisper para transcribir en local y LLM=ollama:<model> para elegir clips con un modelo local. Descargar enlaces de YouTube sigue necesitando internet; los archivos subidos no. El B-roll opcional usa la API de Pexels."
+        "answer": "Solo para el análisis de clips. Configura LLM=ollama:<model> para elegir clips localmente. La transcripción usa Groq, AssemblyAI o subtítulos de YouTube; el proveedor local Whisper está desactivado. Descargar enlaces de YouTube sigue necesitando internet; los archivos subidos no. El B-roll opcional usa la API de Pexels."
       },
       "2": {
         "question": "¿Necesito una GPU?",
-        "answer": "No. La plantilla .env.example define BACKEND_CPU_ONLY=true, que instala PyTorch solo para CPU. La transcripción de Whisper solo con CPU es más lenta que una API en la nube, así que los videos largos tardan más en hardware modesto."
+        "answer": "No. La plantilla .env.example define BACKEND_CPU_ONLY=true, que instala PyTorch solo para CPU. Whisper local está desactivado; Ollama puede funcionar en CPU, aunque una GPU puede acelerar el análisis local de clips."
       },
       "3": {
         "question": "¿Funciona en Apple Silicon?",
@@ -389,7 +389,7 @@
     "requirements": {
       "heading": "Requisitos",
       "li1": "<strong>Docker</strong> con Compose v2 (<code>docker compose</code>) o el <code>docker-compose</code> independiente, más Git.",
-      "li2": "<strong>Una fuente de transcripción</strong>, definida con <code>TRANSCRIPTION_PROVIDER</code>: <code>groq</code> (predeterminado, nivel gratuito con marcas de tiempo por palabra, necesita <code>GROQ_API_KEY</code>), <code>whisper</code> (local, sin clave), <code>assemblyai</code> (necesita <code>ASSEMBLY_AI_API_KEY</code>) o <code>youtube_captions</code> (solo enlaces de YouTube).",
+      "li2": "<strong>Una fuente de transcripción</strong>, definida con <code>TRANSCRIPTION_PROVIDER</code>: <code>groq</code> (predeterminado, nivel gratuito con marcas de tiempo por palabra, necesita <code>GROQ_API_KEY</code>), <code>assemblyai</code> (necesita <code>ASSEMBLY_AI_API_KEY</code>) o <code>youtube_captions</code> (solo enlaces de YouTube). El proveedor local <code>whisper</code> está desactivado.",
       "li3": "<strong>Un LLM para elegir clips</strong>, definido con <code>LLM=provider:model</code>: OpenAI, Google, Anthropic, OpenRouter (cada uno necesita su clave de API) o un modelo local <code>ollama:</code>.",
       "li4": "<strong>Opcional:</strong> <code>PEXELS_API_KEY</code> para superposiciones de B-roll.",
       "note": "La primera construcción de imágenes descarga dependencias de Python y Node. La <quickstart>guía rápida</quickstart> estima 5–10 minutos; varía según tu conexión y tu CPU."
@@ -406,8 +406,8 @@
       "open": "Abre <code>http://localhost:3107</code>, crea una cuenta y pega un enlace de YouTube, Twitch o Kick o sube un archivo. La documentación de la API está en <code>http://localhost:8000/docs</code>."
     },
     "local": {
-      "heading": "Opción: transcripción y selección de clips totalmente locales",
-      "intro": "Para mantener las transcripciones y el análisis en tu propio hardware, combina Whisper local con un modelo de Ollama:",
+      "heading": "Opción: selección local de clips con Ollama",
+      "intro": "La transcripción usa Groq. Combínala con un modelo de Ollama para mantener el análisis de clips en tu propio hardware:",
       "worker": "El worker hace las llamadas a Ollama desde dentro de su contenedor, así que Ollama debe ser alcanzable desde ahí, no solo desde tu shell. Cómo lograrlo depende de dónde corre Ollama:",
       "desktopHeading": "Ollama en el host, con Docker Desktop (macOS, Windows)",
       "desktop": "No hace falta más configuración. Docker Desktop reenvía <code>host.docker.internal</code> al host, así que deja <code>OLLAMA_BASE_URL</code> vacío y descarga el modelo con <code>ollama pull gpt-oss:20b</code>.",
@@ -419,7 +419,7 @@
       "labelOverride": "docker-compose.override.yml (fúndelo en cualquier override que ya tengas)",
       "labelEnvTerminal": ".env y terminal",
       "whichever": "Sea cual sea la configuración, prueba desde dentro del worker antes de enviar un video. La comprobación busca <code>gpt-oss:20b</code> porque ese es el modelo del valor de ejemplo de <code>LLM</code>. Si elegiste otro modelo, reemplázalo por el nombre exacto que va después de <code>ollama:</code> en tu ajuste de <code>LLM</code>. Ollama lista un modelo descargado sin etiqueta como <code>name:latest</code>, así que usa esa forma en la comprobación.",
-      "ready": "<code>model ready</code> significa que el worker alcanza Ollama y que el modelo que buscaste está instalado. Si no hay salida, falló la conexión o falta el modelo, así que vuelve a correr el comando sin el <code>grep</code> para ver cuál es. Los modelos de Whisper más pequeños cambian exactitud por velocidad, y la calidad del clip depende del LLM. Compara un modelo local con uno alojado en una grabación que conozcas antes de cambiar todo tu archivo."
+      "ready": "<code>model ready</code> significa que el worker alcanza Ollama y que el modelo que buscaste está instalado. Si no hay salida, falló la conexión o falta el modelo, así que vuelve a correr el comando sin el <code>grep</code> para ver cuál es. La calidad del clip depende del LLM. Compara un modelo local con uno alojado en una grabación que conozcas antes de cambiar todo tu archivo."
     },
     "verify": {
       "heading": "Verifica la instalación",
@@ -499,7 +499,7 @@
     "different": {
       "heading": "Qué hace distinto a SupoClip",
       "p1": "SupoClip no es solo una capa delgada sobre un editor alojado. Es una app de recorte de código abierto completa, con backend en FastAPI, frontend en Next.js, workers en segundo plano, transcripción, puntaje de IA, reencuadre vertical que sigue el rostro, estilos de subtítulos y ajustes de exportación.",
-      "p2": "Eso deja claro el intercambio. Asumes la instalación, pero ganas propiedad. Puedes inspeccionar el código, adaptarlo a tu flujo y decidir qué proveedores de IA alojados o modelos locales usar. La <guide>guía de autoalojamiento</guide> recorre la instalación, incluida una opción totalmente local con Whisper y Ollama."
+      "p2": "Eso deja claro el intercambio. Asumes la instalación, pero ganas propiedad. Puedes inspeccionar el código, adaptarlo a tu flujo y decidir qué proveedores de IA alojados o modelos locales usar. La <guide>guía de autoalojamiento</guide> recorre la instalación, incluida la transcripción con Groq y la selección local de clips con Ollama."
     },
     "compare": {
       "heading": "SupoClip frente a OpusClip",

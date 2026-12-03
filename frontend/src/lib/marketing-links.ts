@@ -76,7 +76,7 @@ export const marketingLinks: MarketingLink[] = [
     eyebrow: "Self-Hosting Guide",
     title: "Self-host SupoClip with Docker Compose",
     label: "Self-hosting guide",
-    description: "Requirements, environment variables, first boot, a fully local setup, and production checks.",
+    description: "Requirements, environment variables, first boot, Groq with local Ollama, and production checks.",
     related: ["/open-source-video-clipper", OPUSCLIP_COMPARISON_HREF, "/youtube-shorts-clipper"],
   },
   {

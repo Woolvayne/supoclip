@@ -46,7 +46,7 @@ Use these claims freely. Each one is backed by the code or the site:
 | Self-hosted installs have no plan limits | `billing_service.py` (`self_host` plan) |
 | No watermark on exports | No watermark step anywhere in `backend/src` |
 | Bring your own AI: OpenAI, Google, Anthropic, OpenRouter, or local Ollama | `docs/configuration.md` |
-| Transcription can run locally with Whisper | `TRANSCRIPTION_PROVIDER=whisper` |
+| Transcription uses Groq, AssemblyAI, or YouTube captions; local Whisper is disabled | `backend/src/config.py` |
 | Face-aware 9:16 reframing, word-synced captions, hook titles | `backend/src/media/` |
 | Export presets for TikTok, Reels, and Shorts | `backend/src/clip_editor.py` |
 | REST API with per-user keys, plus an MCP server | `docs/api-reference.md`, `mcp/README.md` |
@@ -107,8 +107,8 @@ posting, and reply to comments for the first few hours.
 > a hook title, and face-aware framing.
 >
 > It's free to self-host for noncommercial use and for individual creators, and it runs with `docker compose up`. You choose the models:
-> OpenAI, Google, Anthropic, OpenRouter, or Ollama, plus AssemblyAI or local
-> Whisper for transcription, so it can run without cloud AI. There's also a
+> OpenAI, Google, Anthropic, OpenRouter, or Ollama for clip selection, plus Groq,
+> AssemblyAI, or YouTube captions for transcription. There's also a
 > REST API and an MCP server, so agents can create and download clips.
 >
 > Stack: Next.js, FastAPI, ARQ workers on Redis, Postgres, FFmpeg.
@@ -122,31 +122,31 @@ posting, and reply to comments for the first few hours.
 ### Product Hunt
 
 - **Tagline (≤60 chars):** `Open-source AI clipper: long videos into captioned Shorts`
-- **Description (≤260 chars):** `SupoClip finds the best moments in long videos and turns them into vertical, captioned clips for Shorts, Reels, and TikTok. Use the hosted app or self-host it for free with your own AI models, including fully local Whisper + Ollama.`
+- **Description (≤260 chars):** `SupoClip finds the best moments in long videos and turns them into vertical, captioned clips for Shorts, Reels, and TikTok. Use the hosted app or self-host it for free with your own AI models, including local Ollama for clip selection.`
 - **First comment:** why it's open source, what self-hosting unlocks, the hosted plans, and one specific question for feedback.
 - **Gallery:** the demo video (below), the editor screenshot, the banner.
 
 ### r/selfhosted
 
-> **SupoClip: self-hosted AI video clipper (long videos → vertical clips), Docker Compose, works with Whisper + Ollama**
+> **SupoClip: self-hosted AI video clipper (long videos → vertical clips), Docker Compose, works with Groq + Ollama**
 >
 > I build SupoClip, an open-source alternative to tools like OpusClip. It turns
 > podcasts, streams, and talks into captioned 9:16 clips.
 >
 > - `docker compose up -d --build`: frontend, API, worker, Postgres, Redis
-> - `TRANSCRIPTION_PROVIDER=whisper` + `LLM=ollama:<model>` keeps transcription and clip selection on your hardware
+> - `TRANSCRIPTION_PROVIDER=groq` + `LLM=ollama:<model>` uses Groq for transcription and keeps clip selection on your hardware
 > - No plan limits or watermark when self-hosted
 > - Ports bind to 127.0.0.1 by default; `DISABLE_SIGN_UP=true` locks it to your account
 >
 > The setup guide, including a production checklist, is here: [link with r_selfhosted tags]
-> Known rough edges: CPU-only Whisper is slow on long videos, and Apple Silicon
+> Known rough edges: local Whisper is currently disabled, and Apple Silicon
 > runs the backend under amd64 emulation.
 
 ### X thread
 
 1. We published the source for our AI video clipper. Paste a long video, get vertical, captioned clips with hook titles. Self-host it for noncommercial use or as an individual creator, or use the hosted app. 🧵
 2. Here's real output from a long-form interview, with links back to each source timestamp: [demo link]
-3. Bring your own AI: OpenAI, Google, Anthropic, OpenRouter, or fully local Whisper + Ollama.
+3. Bring your own AI: OpenAI, Google, Anthropic, OpenRouter, or local Ollama for clip selection. Transcription uses Groq, AssemblyAI, or YouTube captions.
 4. No watermark. No plan limits when self-hosted. Free for noncommercial use and individual creators: [GitHub link]
 5. Comparing tools? Our SupoClip vs OpusClip comparison links a source for every claim: [comparison link]
 

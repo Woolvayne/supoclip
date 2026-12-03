@@ -95,7 +95,7 @@
       "label": "自托管指南",
       "eyebrow": "自托管指南",
       "title": "用 Docker Compose 自托管 SupoClip",
-      "description": "环境要求、环境变量、首次启动、完全本地的安装方式，以及上线前检查。"
+      "description": "环境要求、环境变量、首次启动、Groq 与本地 Ollama，以及上线前检查。"
     },
     "blog_supoclip_vs_opusclip": {
       "label": "SupoClip vs OpusClip",
@@ -637,7 +637,7 @@
       },
       "providers": {
         "question": "自托管支持的语言相同吗？",
-        "answer": "语言覆盖范围取决于配置的转录服务。使用 Universal-2 的 AssemblyAI 适用上方列表；本地 Whisper 则取决于安装的模型。YouTube 字幕服务需要 YouTube 视频来源，支持范围取决于该视频可用的字幕。AI 分析服务与转录服务分开配置。"
+        "answer": "语言覆盖范围取决于配置的转录服务。Groq 和 AssemblyAI 使用所选模型支持的语言；YouTube 字幕取决于该视频可用的字幕，并需要 YouTube 视频来源。本地 Whisper 提供方已停用。AI 分析服务与转录服务分开配置。"
       }
     }
   }

@@ -135,13 +135,13 @@
       "h1": "1. Kamu bisa membentuk alur kerja di sekitar kontenmu",
       "p1": "Studio podcast dan kanal edukasi mungkin ingin clip yang sangat berbeda. Dengan SupoClip, akses sumber memungkinkan tim teknis menyesuaikan logika pemilihan, perilaku caption, dan langkah pemrosesan dengan kebutuhan editorialnya. Kamu bisa memeriksa cara sistem bekerja dan mengembangkan perubahan di deployment-mu sendiri. Fleksibilitas itu adalah keunggulan terkuat SupoClip dibanding bergantung sepenuhnya pada pengaturan produk yang di-host.",
       "h2": "2. Kamu memilih tempat aplikasi berjalan",
-      "p2": "Host sendiri memberimu kendali atas infrastruktur aplikasi, konfigurasi penyimpanan, dan jadwal pemeliharaan. Kamu bisa memasukkan clipping ke lingkungan produksi yang sudah ada dan mempertahankan deployment yang kamu kelola. Jika kamu memakai transkripsi cloud atau LLM yang di-host, penyedia itu tetap menerima data yang mereka butuhkan. Beralih ke Whisper dan Ollama lokal membuat analisis itu juga tetap di perangkatmu.",
+      "p2": "Host sendiri memberimu kendali atas infrastruktur aplikasi, konfigurasi penyimpanan, dan jadwal pemeliharaan. Kamu bisa memasukkan clipping ke lingkungan produksi yang sudah ada dan mempertahankan deployment yang kamu kelola. Jika kamu memakai transkripsi cloud atau LLM yang di-host, penyedia itu tetap menerima data yang mereka butuhkan. Ollama lokal menjaga analisis klip di perangkatmu; transkripsi memakai Groq, AssemblyAI, atau caption YouTube.",
       "h3": "3. Kamu punya pilihan praktis untuk penyedia AI",
-      "p3": "SupoClip mendukung konfigurasi LLM untuk Google, OpenAI, Anthropic, dan model Ollama lokal. Itu memungkinkan kamu menilai penyedia terhadap konten dan anggaranmu sendiri. Transkripsi secara default memakai AssemblyAI, dan bisa beralih ke Whisper lokal atau, untuk tautan YouTube, caption yang sudah ada. <guide>Panduan host sendiri</guide> memandu penyiapan yang sepenuhnya lokal.",
+      "p3": "SupoClip mendukung konfigurasi LLM untuk Google, OpenAI, Anthropic, dan model Ollama lokal. Itu memungkinkan kamu menilai penyedia terhadap konten dan anggaranmu sendiri. Transkripsi memakai Groq, AssemblyAI, atau caption YouTube. <guide>Panduan host sendiri</guide> menunjukkan cara menggabungkan transkripsi cloud dengan pemilihan klip lokal.",
       "h4": "4. Alur clipping-mu bisa tumbuh jadi alatmu sendiri",
       "p4": "SupoClip menyertakan REST API dan server MCP. Developer bisa menghubungkan clipping ke aplikasi lain atau klien AI yang kompatibel, alih-alih memperlakukan browser sebagai satu-satunya pintu masuk. Untuk agensi yang memproses rekaman klien secara berulang, itu memberi ruang untuk membangun alur kerja yang bisa diulang di sekitar proses tinjauan mereka sendiri. <api>Referensi API</api> menjelaskan endpoint yang tersedia.",
       "figureCaption": "Yang kamu kendalikan saat host sendiri",
-      "figureNote": "Penyedia cloud bersifat opsional: Whisper dan Ollama menjaga transkripsi dan pemilihan clip tetap lokal.",
+      "figureNote": "Transkripsi memakai Groq, AssemblyAI, atau caption YouTube; Ollama menjaga pemilihan klip tetap lokal.",
       "yours": {
         "heading": "Deployment-mu",
         "li1": "Aplikasi dan kode sumber",
@@ -150,7 +150,7 @@
       },
       "connected": {
         "heading": "Layanan AI yang terhubung",
-        "li1": "AssemblyAI atau Whisper lokal",
+        "li1": "Groq, AssemblyAI, atau caption YouTube",
         "li2": "LLM yang di-host atau Ollama lokal",
         "li3": "Biaya penyedia dan aliran data"
       }
@@ -234,7 +234,7 @@
     "introNote": "Halaman ini tidak menilai kualitas clip, akurasi caption, atau kecepatan pemrosesan. Untuk membandingkan itu, lihat <test>cara menjalankan tesmu sendiri</test>.",
     "verdict": {
       "heading": "Jawaban singkatnya",
-      "supoclip": "<strong>Pilih SupoClip</strong> kalau kamu ingin host sendiri, memeriksa atau mengubah kode, memilih model AI-mu sendiri (termasuk yang sepenuhnya lokal), atau mengekspor tanpa watermark.",
+      "supoclip": "<strong>Pilih SupoClip</strong> kalau kamu ingin host sendiri, memeriksa atau mengubah kode, memilih model AI-mu sendiri (termasuk Ollama lokal untuk pemilihan klip), atau mengekspor tanpa watermark.",
       "opusclip": "<strong>Pilih OpusClip</strong> kalau kamu ingin produk yang dikelola dan tidak perlu di-deploy, dan ingin mulai di paket gratis."
     },
     "comparison": {
@@ -269,7 +269,7 @@
       },
       "transcription": {
         "label": "Transkripsi",
-        "supoclip": "AssemblyAI, Whisper lokal, atau caption YouTube"
+        "supoclip": "Groq, AssemblyAI, atau caption YouTube"
       },
       "automation": {
         "label": "Otomatisasi",
@@ -279,11 +279,11 @@
     "pricing": {
       "heading": "Model harga: kredit vs. paket vs. infrastrukturmu sendiri",
       "p1": "Artikel <plans>paket dan kredit</plans> OpusClip menjelaskan paket berbayar yang memakai kredit untuk menit pemrosesan, plus paket gratis. Artikel <watermark>watermark</watermark>-nya mengatakan ekspor paket gratis bisa membawa watermark OpusClip. Harga paket dan jumlah kredit berubah, jadi cek halaman harga OpusClip yang terkini alih-alih mengandalkan angka yang disalin ke postingan blog.",
-      "p2": "SupoClip menawarkan dua jalur. Aplikasi yang di-host punya <pro>{proName}</pro> seharga ${proPrice}/bulan untuk {proLimit} jam video dalam 720p dan <scale>{scaleName}</scale> seharga ${scalePrice}/bulan untuk {scaleLimit} jam dalam 1080p, dengan tagihan tahunan setara dua bulan gratis. Tidak ada paket yang di-host secara gratis; pemrosesan membutuhkan langganan. Jalur host sendiri adalah perangkat lunak gratis tanpa batas paket. Kamu membayar server dan API AI apa pun yang kamu konfigurasi, dan <guide>panduan host sendiri</guide> menunjukkan penyiapan yang sepenuhnya lokal tanpa biaya AI per permintaan."
+      "p2": "SupoClip menawarkan dua jalur. Aplikasi yang di-host punya <pro>{proName}</pro> seharga ${proPrice}/bulan untuk {proLimit} jam video dalam 720p dan <scale>{scaleName}</scale> seharga ${scalePrice}/bulan untuk {scaleLimit} jam dalam 1080p, dengan tagihan tahunan setara dua bulan gratis. Tidak ada paket yang di-host secara gratis; pemrosesan membutuhkan langganan. Jalur host sendiri adalah perangkat lunak gratis tanpa batas paket. Kamu membayar server dan API AI apa pun yang kamu konfigurasi, dan <guide>panduan host sendiri</guide> menunjukkan cara menggabungkan transkripsi Groq dengan pemilihan klip lokal Ollama."
     },
     "chooseSupoclip": {
       "heading": "Kapan SupoClip lebih cocok",
-      "li1": "<strong>Kamu butuh kendali atas ke mana video pergi.</strong> Host sendiri menjaga aplikasi, basis data, dan clip yang dirender di infrastrukturmu. Dengan Whisper dan Ollama, transkripsi dan pemilihan clip juga berjalan secara lokal.",
+      "li1": "<strong>Kamu butuh kendali atas ke mana video pergi.</strong> Host sendiri menjaga aplikasi, basis data, dan clip yang dirender di infrastrukturmu. Dengan Ollama, pemilihan klip bisa berjalan lokal; transkripsi memakai Groq, AssemblyAI, atau caption YouTube.",
       "li2": "<strong>Kamu punya katalog lama yang besar.</strong> Instalasi yang di-host sendiri tidak punya batas video bulanan. Throughput bergantung pada perangkat dan batas penyedia.",
       "li3": "<strong>Kamu ingin mengubah cara clip dipilih.</strong> Prompt pemilihan, penilaian, template caption, dan rendering semuanya ada di repositori.",
       "li4": "<strong>Kamu sedang membangun clipping ke dalam alat lain.</strong> Kunci API, REST API, dan server MCP memungkinkan skrip dan agen AI membuat serta mengunduh clip."
@@ -311,17 +311,17 @@
   },
   "self-host-supoclip-docker": {
     "title": "Cara Host Sendiri SupoClip dengan Docker Compose",
-    "description": "Host sendiri SupoClip, AI video clipper open source: kebutuhan, penyiapan .env, opsi Whisper + Ollama yang sepenuhnya lokal, pemeriksaan pertama, dan daftar periksa produksi.",
+    "description": "Host sendiri SupoClip, AI video clipper open source: kebutuhan, penyiapan .env, transkripsi Groq dengan pemilihan klip lokal Ollama, pemeriksaan pertama, dan daftar periksa produksi.",
     "eyebrow": "Panduan Host Sendiri",
     "category": "Panduan",
     "readingTime": "9 mnt baca",
-    "summary": "Panduan praktis stack Docker Compose repositori: apa yang dilakukan tiap layanan, kunci apa yang kamu butuhkan, cara berjalan tanpa AI cloud, dan apa yang perlu diperkuat sebelum produksi.",
+    "summary": "Panduan praktis untuk stack Docker Compose di repositori: tugas setiap layanan, kunci yang dibutuhkan, cara menggabungkan transkripsi cloud dengan model Ollama lokal, dan yang perlu diperkuat sebelum produksi.",
     "breadcrumb": "Host sendiri SupoClip",
     "toc": {
       "stack": "Yang kamu jalankan",
       "requirements": "Kebutuhan",
       "install": "Instal",
-      "local": "AI sepenuhnya lokal",
+      "local": "Pemilihan klip lokal",
       "verify": "Verifikasi",
       "production": "Daftar periksa produksi",
       "upgrade": "Pembaruan & cadangan",
@@ -330,15 +330,15 @@
     "faqs": {
       "0": {
         "question": "Apakah SupoClip yang di-host sendiri gratis?",
-        "answer": "SupoClip mengizinkan hosting mandiri dan fork untuk tujuan nonkomersial, dan kreator perorangan boleh meng-host-nya sendiri untuk membuat clip bagi kanal monetisasi milik mereka sendiri. Perusahaan, agensi, pekerjaan untuk klien, dan hosting berbayar memerlukan izin tertulis terlebih dahulu dari Shiori LLC. Kamu tetap membayar perangkat atau server sendiri, serta pemakaian transkripsi cloud atau LLM apa pun yang kamu konfigurasi. Penyiapan Whisper + Ollama menghindari biaya AI per permintaan, tapi butuh komputasi lokal yang cukup."
+        "answer": "SupoClip mengizinkan hosting mandiri dan fork untuk tujuan nonkomersial, dan kreator perorangan boleh meng-host-nya sendiri untuk membuat clip bagi kanal monetisasi milik mereka sendiri. Perusahaan, agensi, pekerjaan untuk klien, dan hosting berbayar memerlukan izin tertulis terlebih dahulu dari Shiori LLC. Kamu tetap membayar perangkat atau server sendiri, serta pemakaian transkripsi cloud atau LLM apa pun yang kamu konfigurasi. Ollama menghindari biaya LLM per permintaan, tetapi butuh komputasi lokal yang cukup."
       },
       "1": {
         "question": "Bisakah SupoClip berjalan tanpa layanan AI cloud sama sekali?",
-        "answer": "Ya, untuk analisis clip. Atur TRANSCRIPTION_PROVIDER=whisper untuk mentranskripsi secara lokal dan LLM=ollama:<model> untuk memilih clip dengan model lokal. Mengunduh tautan YouTube tetap butuh akses internet; file yang diunggah tidak. B-roll opsional memakai API Pexels."
+        "answer": "Hanya untuk analisis klip. Atur LLM=ollama:<model> untuk memilih klip secara lokal. Transkripsi memakai Groq, AssemblyAI, atau caption YouTube; provider Whisper lokal dinonaktifkan. Mengunduh tautan YouTube tetap butuh akses internet; file yang diunggah tidak. B-roll opsional memakai API Pexels."
       },
       "2": {
         "question": "Apakah saya butuh GPU?",
-        "answer": "Tidak. Template .env.example mengatur BACKEND_CPU_ONLY=true, yang memasang PyTorch khusus CPU. Transkripsi Whisper khusus CPU lebih lambat daripada API cloud, jadi video panjang memakan waktu lebih lama di perangkat sederhana."
+        "answer": "Tidak. Template .env.example mengatur BACKEND_CPU_ONLY=true, yang memasang PyTorch khusus CPU. Whisper lokal dinonaktifkan; Ollama bisa berjalan di CPU, meskipun GPU dapat mempercepat analisis klip lokal."
       },
       "3": {
         "question": "Apakah ini berjalan di Apple Silicon?",
@@ -389,7 +389,7 @@
     "requirements": {
       "heading": "Kebutuhan",
       "li1": "<strong>Docker</strong> dengan Compose v2 (<code>docker compose</code>) atau <code>docker-compose</code> yang berdiri sendiri, plus Git.",
-      "li2": "<strong>Sumber transkripsi</strong>, diatur dengan <code>TRANSCRIPTION_PROVIDER</code>: <code>groq</code> (default, kuota gratis dengan penanda waktu per kata, butuh <code>GROQ_API_KEY</code>), <code>whisper</code> (lokal, tanpa kunci), <code>assemblyai</code> (butuh <code>ASSEMBLY_AI_API_KEY</code>), atau <code>youtube_captions</code> (hanya tautan YouTube).",
+      "li2": "<strong>Sumber transkripsi</strong>, diatur dengan <code>TRANSCRIPTION_PROVIDER</code>: <code>groq</code> (default, kuota gratis dengan penanda waktu per kata, butuh <code>GROQ_API_KEY</code>), <code>assemblyai</code> (butuh <code>ASSEMBLY_AI_API_KEY</code>), atau <code>youtube_captions</code> (hanya tautan YouTube). Provider <code>whisper</code> lokal dinonaktifkan.",
       "li3": "<strong>LLM untuk pemilihan clip</strong>, diatur dengan <code>LLM=provider:model</code>: OpenAI, Google, Anthropic, OpenRouter (masing-masing butuh kunci API-nya), atau model <code>ollama:</code> lokal.",
       "li4": "<strong>Opsional:</strong> <code>PEXELS_API_KEY</code> untuk overlay B-roll.",
       "note": "Build image pertama mengunduh dependensi Python dan Node. <quickstart>Mulai cepat</quickstart> memperkirakan 5–10 menit; itu bervariasi menurut koneksi dan CPU-mu."
@@ -406,8 +406,8 @@
       "open": "Buka <code>http://localhost:3107</code>, buat akun, lalu tempel tautan YouTube, Twitch, atau Kick atau unggah file. Dokumen API ada di <code>http://localhost:8000/docs</code>."
     },
     "local": {
-      "heading": "Opsi: transkripsi dan pemilihan clip yang sepenuhnya lokal",
-      "intro": "Untuk menjaga transkrip dan analisis di perangkatmu sendiri, gabungkan Whisper lokal dengan model Ollama:",
+      "heading": "Opsi: pemilihan klip lokal dengan Ollama",
+      "intro": "Transkripsi memakai Groq. Gabungkan dengan model Ollama agar analisis klip tetap di perangkatmu:",
       "worker": "Worker membuat panggilan Ollama dari dalam kontainernya, jadi Ollama harus bisa dijangkau dari sana, bukan hanya dari shell-mu. Cara mencapainya bergantung pada tempat Ollama berjalan:",
       "desktopHeading": "Ollama di host, dengan Docker Desktop (macOS, Windows)",
       "desktop": "Tidak perlu penyiapan tambahan. Docker Desktop meneruskan <code>host.docker.internal</code> ke host, jadi biarkan <code>OLLAMA_BASE_URL</code> kosong dan tarik model dengan <code>ollama pull gpt-oss:20b</code>.",
@@ -419,7 +419,7 @@
       "labelOverride": "docker-compose.override.yml (gabungkan ke override yang sudah kamu punya)",
       "labelEnvTerminal": ".env dan terminal",
       "whichever": "Penyiapan mana pun yang kamu pilih, uji dari dalam worker sebelum mengirim video. Pemeriksaan mencari <code>gpt-oss:20b</code> karena itu model dalam nilai <code>LLM</code> contoh. Kalau kamu memilih model lain, ganti dengan nama persis setelah <code>ollama:</code> di pengaturan <code>LLM</code>-mu. Ollama mencantumkan model yang ditarik tanpa tag sebagai <code>name:latest</code>, jadi pakai bentuk itu dalam pemeriksaan.",
-      "ready": "<code>model ready</code> berarti worker bisa mencapai Ollama dan model yang kamu cari terpasang. Tidak ada keluaran berarti koneksi gagal atau modelnya hilang, jadi jalankan ulang perintah tanpa <code>grep</code> untuk melihat yang mana. Model Whisper yang lebih kecil menukar akurasi dengan kecepatan, dan kualitas clip bergantung pada LLM. Bandingkan model lokal dengan yang di-host pada rekaman yang kamu kenal sebelum mengalihkan seluruh backlog."
+      "ready": "<code>model ready</code> berarti worker bisa mencapai Ollama dan model yang kamu cari terpasang. Tidak ada keluaran berarti koneksi gagal atau modelnya hilang, jadi jalankan ulang perintah tanpa <code>grep</code> untuk melihat yang mana. Kualitas klip bergantung pada LLM. Bandingkan model lokal dengan yang di-host pada rekaman yang kamu kenal sebelum mengalihkan seluruh backlog."
     },
     "verify": {
       "heading": "Verifikasi instalasi",
@@ -499,7 +499,7 @@
     "different": {
       "heading": "Yang membuat SupoClip berbeda",
       "p1": "SupoClip bukan sekadar pembungkus tipis di atas editor yang di-host. Ini aplikasi clipping open source yang lengkap, dengan backend FastAPI, frontend Next.js, worker latar belakang, transkripsi, penilaian AI, reframing vertikal yang mengikuti wajah, gaya caption, dan preset ekspor.",
-      "p2": "Itu membuat imbangannya jelas. Kamu menanggung penyiapan, tapi mendapat kepemilikan. Kamu bisa memeriksa kode, menyesuaikannya dengan alur kerjamu, dan memutuskan penyedia AI yang di-host atau model lokal mana yang dipakai. <guide>Panduan host sendiri</guide> memandu penyiapannya, termasuk opsi Whisper + Ollama yang sepenuhnya lokal."
+      "p2": "Itu membuat imbangannya jelas. Kamu menanggung penyiapan, tapi mendapat kepemilikan. Kamu bisa memeriksa kode, menyesuaikannya dengan alur kerjamu, dan memutuskan penyedia AI yang di-host atau model lokal mana yang dipakai. <guide>Panduan host sendiri</guide> memandu penyiapannya, termasuk transkripsi Groq dengan pemilihan klip lokal Ollama."
     },
     "compare": {
       "heading": "SupoClip vs OpusClip",

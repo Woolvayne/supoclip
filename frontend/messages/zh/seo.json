@@ -197,7 +197,7 @@
       },
       "1": {
         "question": "SupoClip 能用本地语言模型吗？",
-        "answer": "可以。SupoClip 支持用 Ollama 选择短片，TRANSCRIPTION_PROVIDER=whisper 会在本地转写，而不是调用 AssemblyAI。"
+        "answer": "可以。SupoClip 支持用 Ollama 在本地选择短片。转写使用 Groq、AssemblyAI 或 YouTube 字幕；本地 Whisper 提供方已停用。"
       },
       "2": {
         "question": "SupoClip 必须用 Docker 吗？",

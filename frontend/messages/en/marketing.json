@@ -95,7 +95,7 @@
       "label": "Self-hosting guide",
       "eyebrow": "Self-hosting guide",
       "title": "Self-host SupoClip with Docker Compose",
-      "description": "Requirements, environment variables, first boot, a fully local setup, and production checks."
+      "description": "Requirements, environment variables, first boot, Groq with local Ollama, and production checks."
     },
     "blog_supoclip_vs_opusclip": {
       "label": "SupoClip vs OpusClip",
@@ -637,7 +637,7 @@
       },
       "providers": {
         "question": "Does self-hosting have the same language support?",
-        "answer": "Language coverage depends on the transcription provider you configure. AssemblyAI with Universal-2 uses the list above; local Whisper depends on the model you install. The YouTube captions provider depends on captions available for that video and requires a YouTube source. Your AI analysis provider is configured separately from transcription."
+        "answer": "Language coverage depends on the transcription provider you configure. Groq and AssemblyAI use the language sets of their selected models; YouTube captions depend on the captions available for that video and require a YouTube source. The local Whisper provider is disabled. Your AI analysis provider is configured separately from transcription."
       }
     }
   }

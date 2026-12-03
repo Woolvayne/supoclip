@@ -93,7 +93,7 @@ export const blogPosts: BlogPost[] = [
     slug: "self-host-supoclip-docker",
     title: "How to Self-Host SupoClip with Docker Compose",
     description:
-      "Self-host SupoClip, the open-source AI video clipper: requirements, .env setup, a fully local Whisper + Ollama option, first-run checks, and a production checklist.",
+      "Self-host SupoClip, the open-source AI video clipper: requirements, .env setup, Groq transcription with local Ollama clip selection, first-run checks, and a production checklist.",
     eyebrow: "Self-Hosting Guide",
     category: "Guide",
     publishedAt: "2026-10-05",
@@ -105,10 +105,10 @@ export const blogPosts: BlogPost[] = [
       "self-hosted AI video clipper",
       "open-source video clipper Docker",
       "self-hosted OpusClip alternative",
-      "Whisper Ollama video clipping",
+      "Groq Ollama video clipping",
     ],
     summary:
-      "A practical walkthrough of the repository's Docker Compose stack: what each service does, which keys you need, how to run without cloud AI, and what to harden before production.",
+      "A practical walkthrough of the repository's Docker Compose stack: what each service does, which keys you need, which parts can run locally, and what to harden before production.",
   },
   {
     slug: "best-free-opusclip-alternative",

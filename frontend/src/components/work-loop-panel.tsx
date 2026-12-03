@@ -40,7 +40,7 @@ export interface WorkLoopItem {
   source_url?: string;
   title?: string | null;
   task_id?: string | null;
-  status: "pending" | "queued" | "processing" | "running" | "completed" | "failed" | "skipped" | "cancelled";
+  status: "pending" | "queued" | "starting" | "processing" | "running" | "completed" | "failed" | "skipped" | "cancelled";
   clips_created: number;
   posts_created: number;
   error?: string | null;
@@ -54,6 +54,7 @@ export interface WorkLoopBatch {
   id: string;
   name: string;
   status:
+    | "scheduled"
     | "running"
     | "cooling_down"
     | "paused"
@@ -63,6 +64,8 @@ export interface WorkLoopBatch {
   cooldown_enabled: boolean;
   cooldown_seconds: number;
   cooldown_minutes: number;
+  scheduled_start_at?: string | null;
+  max_parallel: number;
   next_item_not_before?: string | null;
   cooldown_remaining_seconds: number;
   clip_length: string;
@@ -99,6 +102,7 @@ const COOLDOWN_PRESET_MINUTES = [1, 3, 5, 10, 15, 30] as const;
 const SCHEDULE_INTERVAL_OPTIONS = [30, 60, 120, 240, 360, 720, 1440] as const;
 const INITIAL_DELAY_OPTIONS = [0, 15, 30, 60, 120, 360, 480] as const;
 const MAX_CLIPS_OPTIONS = [1, 2, 3, 5, 8, 0] as const;
+const PARALLEL_OPTIONS = [1, 2, 3, 4] as const;
 
 const CLIP_LENGTH_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "auto", label: "Auto (Viral)" },
@@ -166,6 +170,8 @@ export function WorkLoopPanel({
   const [urlsText, setUrlsText] = useState(initialUrls);
   const [cooldownEnabled, setCooldownEnabled] = useState(true);
   const [cooldownMinutes, setCooldownMinutes] = useState<number>(5);
+  const [startTime, setStartTime] = useState("");
+  const [maxParallel, setMaxParallel] = useState(1);
   const [publishMode, setPublishMode] = useState<WorkflowPublishMode>("off");
   const [scheduleIntervalMinutes, setScheduleIntervalMinutes] = useState(120);
   const [initialDelayMinutes, setInitialDelayMinutes] = useState(0);
@@ -208,7 +214,10 @@ export function WorkLoopPanel({
         const nextBatches = Array.isArray(data.batches) ? data.batches : [];
         setBatches(nextBatches);
         const activeCount = nextBatches.filter(
-          (b) => b.status === "running" || b.status === "cooling_down",
+          (b) =>
+            b.status === "scheduled" ||
+            b.status === "running" ||
+            b.status === "cooling_down",
         ).length;
         onActiveCountChange?.(activeCount);
       } catch {
@@ -233,7 +242,10 @@ export function WorkLoopPanel({
   const hasActiveBatch = useMemo(
     () =>
       batches.some(
-        (b) => b.status === "running" || b.status === "cooling_down",
+        (b) =>
+          b.status === "scheduled" ||
+          b.status === "running" ||
+          b.status === "cooling_down",
       ),
     [batches],
   );
@@ -289,6 +301,10 @@ export function WorkLoopPanel({
           urls: parsedUrls,
           cooldown_enabled: cooldownEnabled,
           cooldown_minutes: cooldownMinutes,
+          scheduled_start_at: startTime
+            ? new Date(startTime).toISOString()
+            : null,
+          max_parallel: maxParallel,
           publish_mode: publishMode,
           schedule_interval_minutes: scheduleIntervalMinutes,
           initial_delay_minutes: initialDelayMinutes,
@@ -310,10 +326,13 @@ export function WorkLoopPanel({
       setBatches((prev) => [data.batch, ...prev]);
       setUrlsText("");
       setName("");
-      setNotice(t("loopCreatedNotice"));
+      setNotice(t(startTime ? "loopScheduledNotice" : "loopCreatedNotice"));
       onActiveCountChange?.(
         [data.batch, ...batches].filter(
-          (b) => b.status === "running" || b.status === "cooling_down",
+          (b) =>
+            b.status === "scheduled" ||
+            b.status === "running" ||
+            b.status === "cooling_down",
         ).length,
       );
     } catch {
@@ -498,6 +517,53 @@ export function WorkLoopPanel({
               placeholder={t("loopNamePlaceholder")}
               className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs text-gray-900 focus:border-gray-900 focus:outline-hidden dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
             />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-3.5 dark:border-neutral-800 dark:bg-neutral-950/40">
+              <label
+                htmlFor="workloop-start-time"
+                className="flex items-center gap-1.5 text-xs font-semibold text-gray-800 dark:text-neutral-200"
+              >
+                <Clock className="h-3.5 w-3.5" />
+                {t("loopScheduleLabel")}
+              </label>
+              <input
+                id="workloop-start-time"
+                type="datetime-local"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                className="mt-2 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+              />
+              <p className="mt-1.5 text-[11px] text-gray-500 dark:text-neutral-400">
+                {t("loopScheduleHint")}
+              </p>
+            </div>
+            <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-3.5 dark:border-neutral-800 dark:bg-neutral-950/40">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-800 dark:text-neutral-200">
+                <Zap className="h-3.5 w-3.5" />
+                {t("loopParallelLabel")}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {PARALLEL_OPTIONS.map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    onClick={() => setMaxParallel(count)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                      maxParallel === count
+                        ? "bg-gray-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
+                        : "border border-gray-200 bg-white text-gray-700 hover:border-gray-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+                    }`}
+                  >
+                    {t("loopParallelOption", { count })}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[11px] text-gray-500 dark:text-neutral-400">
+                {t("loopParallelHint")}
+              </p>
+            </div>
           </div>
 
           <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/20">
@@ -833,7 +899,9 @@ export function WorkLoopPanel({
             ) : (
               <>
                 <Play className="h-4 w-4" />
-                {t("loopStartButton", { count: parsedUrls.length })}
+                {startTime
+                  ? t("loopScheduleButton", { count: parsedUrls.length })
+                  : t("loopStartButton", { count: parsedUrls.length })}
               </>
             )}
           </button>
@@ -902,6 +970,20 @@ export function WorkLoopPanel({
                             })}
                           </span>
                         ) : null}
+                        {batch.status === "scheduled" && batch.scheduled_start_at ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">
+                            <Clock className="h-3 w-3" />
+                            {t("loopScheduledBadge", {
+                              date: new Date(batch.scheduled_start_at).toLocaleString(),
+                            })}
+                          </span>
+                        ) : null}
+                        {batch.max_parallel > 1 ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">
+                            <Zap className="h-3 w-3" />
+                            {t("loopParallelBadge", { count: batch.max_parallel })}
+                          </span>
+                        ) : null}
                         {batch.publish_mode === "scheduled" ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
                             <Zap className="h-3 w-3" />
@@ -942,7 +1024,8 @@ export function WorkLoopPanel({
                         </button>
                       ) : null}
 
-                      {batch.status === "running" ||
+                      {batch.status === "scheduled" ||
+                      batch.status === "running" ||
                       batch.status === "cooling_down" ? (
                         <button
                           type="button"
@@ -957,7 +1040,8 @@ export function WorkLoopPanel({
                         </button>
                       ) : null}
 
-                      {batch.status === "paused" ? (
+                      {batch.status === "paused" ||
+                      batch.status === "scheduled" ? (
                         <button
                           type="button"
                           disabled={isBusy}
@@ -967,11 +1051,14 @@ export function WorkLoopPanel({
                           className="inline-flex items-center gap-1 rounded-lg bg-gray-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-gray-800 dark:bg-neutral-100 dark:text-neutral-900"
                         >
                           <Play className="h-3.5 w-3.5" />
-                          {t("loopResume")}
+                          {batch.status === "scheduled"
+                            ? t("loopStartNow")
+                            : t("loopResume")}
                         </button>
                       ) : null}
 
-                      {batch.status === "running" ||
+                      {batch.status === "scheduled" ||
+                      batch.status === "running" ||
                       batch.status === "cooling_down" ||
                       batch.status === "paused" ? (
                         <button
@@ -1124,6 +1211,14 @@ function BatchStatusBadge({
       </span>
     );
   }
+  if (status === "scheduled") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
+        <Clock className="h-3 w-3" />
+        {t("loopStatusScheduled")}
+      </span>
+    );
+  }
   if (status === "paused") {
     return (
       <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
@@ -1159,7 +1254,11 @@ function ItemStatusPill({
   item: WorkLoopItem;
   t: (key: string, values?: Record<string, string | number>) => string;
 }) {
-  if (item.status === "running" || item.status === "processing") {
+  if (
+    item.status === "starting" ||
+    item.status === "running" ||
+    item.status === "processing"
+  ) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
         <Loader2 className="h-3 w-3 animate-spin" />

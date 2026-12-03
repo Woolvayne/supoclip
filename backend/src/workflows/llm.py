@@ -62,6 +62,7 @@ def build_agent(output_type: type[T], system_prompt: str, *, structural: bool) -
         cfg.openai_api_key,
         cfg.openrouter_api_key,
         cfg.openrouter_fallback_model,
+        getattr(cfg, "groq_api_key", None),
         cfg.google_api_key,
         cfg.anthropic_api_key,
         cfg.ollama_base_url,

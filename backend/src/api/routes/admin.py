@@ -29,12 +29,12 @@ SETTING_METADATA = {
     },
     "GROQ_API_KEY": {
         "label": "Groq API key",
-        "description": "Used for the default Groq transcription (free plan, 8 h audio/day).",
+        "description": "Used for Groq transcription (free plan, 8 h audio/day) and groq:* LLM models.",
         "input_type": "password",
     },
     "LLM": {
         "label": "LLM model",
-        "description": "Provider and model, for example openai:gpt-5.2.",
+        "description": "Provider and model, for example groq:llama-3.3-70b-versatile, openrouter:anthropic/claude-sonnet-5.5 or openai:gpt-5.2.",
         "input_type": "text",
     },
     "OPENAI_API_KEY": {

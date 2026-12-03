@@ -595,15 +595,19 @@ class SocialService:
             raise SocialValidationError("Unsupported social platform")
         if not (clip.get("text") or "").strip():
             raise SocialValidationError("This clip has no transcript to draft a caption from.")
-        can_use_self_host_llm = False
-        if not self.config.anthropic_api_key and self.config.self_host:
+        can_use_configured_llm = False
+        if not self.config.anthropic_api_key:
             from ..ai import _get_missing_llm_key_error
 
-            can_use_self_host_llm = (
+            # Groq/OpenRouter/Ollama can draft captions too; Anthropic is only
+            # one possible configured LLM and is no longer a hard requirement.
+            can_use_configured_llm = (
                 _get_missing_llm_key_error(self.config.llm, self.config) is None
             )
-        if not self.config.anthropic_api_key and not can_use_self_host_llm:
-            raise SocialProviderUnavailable("Caption generation requires ANTHROPIC_API_KEY on the server.")
+        if not self.config.anthropic_api_key and not can_use_configured_llm:
+            raise SocialProviderUnavailable(
+                "Caption generation requires a configured LLM API key on the server."
+            )
         source_channel = await self._task_credit_channel(task_id)
         channel_kwargs = {"source_channel": source_channel} if source_channel else {}
         try:
@@ -790,7 +794,7 @@ class SocialService:
                 raise SocialPlanRequired("Scheduled publishing requires an upgraded plan.")
 
         can_use_llm = bool(self.config.anthropic_api_key)
-        if not can_use_llm and self.config.self_host:
+        if not can_use_llm:
             from ..ai import _get_missing_llm_key_error
 
             can_use_llm = _get_missing_llm_key_error(self.config.llm, self.config) is None

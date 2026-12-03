@@ -82,6 +82,7 @@ In most cases, edit `.env` and then rebuild or restart the stack.
 | `GOOGLE_API_KEY` | If using Google | Required for `google-gla:*` models |
 | `ANTHROPIC_API_KEY` | If using Anthropic | Required for `anthropic:*` models |
 | `OPENROUTER_API_KEY` | If using OpenRouter | Required for `openrouter:*` models (see [OpenRouter analysis](openrouter-analysis.md)) |
+| `GROQ_API_KEY` | If using Groq | Required for Groq transcription and `groq:*` LLM models; a Groq-only setup uses `groq:llama-3.3-70b-versatile` for analysis |
 | `OLLAMA_BASE_URL` | If using Ollama remotely | Base URL for Ollama-compatible endpoints |
 | `OLLAMA_API_KEY` | Optional | Used for hosted Ollama providers such as Ollama Cloud |
 
@@ -664,6 +665,8 @@ For basic self-hosted use:
 
 ```env
 ASSEMBLY_AI_API_KEY=your_key
+# Or use the same Groq key for analysis:
+# LLM=groq:llama-3.3-70b-versatile
 LLM=google-gla:gemini-3-flash-preview
 GOOGLE_API_KEY=your_key
 BETTER_AUTH_SECRET=replace_me

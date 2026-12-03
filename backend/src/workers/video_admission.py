@@ -70,6 +70,67 @@ def _concurrency_limit(config, team_id: str | None = None) -> int:
     return config.video_job_user_concurrency
 
 
+async def _load_task_metadata(db, task_id: str) -> dict:
+    try:
+        metadata = await TaskRepository.load_source_metadata(db, task_id)
+        return metadata if isinstance(metadata, dict) else {}
+    except Exception:
+        return {}
+
+
+def _metadata_parallelism(metadata) -> int:
+    """Parallel renders requested by a Workschleife task (1 when unset)."""
+    if not isinstance(metadata, dict):
+        return 1
+    try:
+        return max(1, min(4, int(metadata.get("work_loop_parallelism") or 1)))
+    except (TypeError, ValueError):
+        return 1
+
+
+async def _waiting_work_loop_parallelism(
+    db, user_id: str, *, team_id: str | None = None
+) -> int:
+    """Highest parallelism requested by this workspace's queued/running tasks.
+
+    The query is best-effort: tests and older schemas without the JSON key
+    simply fall back to the configured per-account limit.
+    """
+    try:
+        if team_id:
+            rows = await db.execute(
+                text(
+                    """
+                    SELECT COALESCE(MAX(
+                        CAST(source_metadata->>'work_loop_parallelism' AS INTEGER)
+                    ), 1)
+                    FROM tasks
+                    WHERE team_id = :team_id
+                      AND status IN ('queued', 'processing')
+                    """
+                ),
+                {"team_id": team_id},
+            )
+        else:
+            rows = await db.execute(
+                text(
+                    """
+                    SELECT COALESCE(MAX(
+                        CAST(source_metadata->>'work_loop_parallelism' AS INTEGER)
+                    ), 1)
+                    FROM tasks
+                    WHERE user_id = :user
+                      AND team_id IS NULL
+                      AND status IN ('queued', 'processing')
+                    """
+                ),
+                {"user": user_id},
+            )
+        return max(1, min(4, int(rows.scalar() or 1)))
+    except Exception:
+        return 1
+
+
 async def acquire_video_slot(
     redis, user_id: str, task_id: str, limit: int, *, team_id: str | None = None
 ) -> bool:
@@ -312,6 +373,7 @@ async def wake_next_video_jobs(
     through ``admit_video_job``, so a wake never bypasses the cap or the order.
     """
     limit = _concurrency_limit(get_config(), team_id)
+    limit = max(limit, await _waiting_work_loop_parallelism(db, user_id, team_id=team_id))
     if limit > 1 and await has_sequential_video_task(db, user_id, **_team_kw(team_id)):
         limit = 1
     await prune_video_slots(
@@ -363,8 +425,22 @@ async def admit_video_job(
 
     config = get_config()
     limit = _concurrency_limit(config, team_id)
+    metadata = await _load_task_metadata(db, task_id)
+    requested_parallel = _metadata_parallelism(metadata)
+    sequential_task = (
+        isinstance(metadata, dict) and metadata.get("auto_sequential_queue") is True
+    )
     try:
-        if limit > 1 and await has_sequential_video_task(
+        if sequential_task:
+            limit = 1
+        elif requested_parallel > 1:
+            # A cloud Workschleife may use its own parallel slots even when the
+            # account default is 1, unless a sequential workflow is active.
+            if await has_sequential_video_task(db, user_id, **_team_kw(team_id)):
+                limit = 1
+            else:
+                limit = max(limit, requested_parallel)
+        elif limit > 1 and await has_sequential_video_task(
             db, user_id, **_team_kw(team_id)
         ):
             limit = 1

@@ -2103,6 +2103,16 @@ async def export_clip(
         raise HTTPException(status_code=500, detail=f"Error exporting clip: {str(e)}")
 
 
+async def _advance_work_loop_after_cancel(db: AsyncSession, task_id: str) -> None:
+    """Best-effort Workschleife continuation after a task was stopped."""
+    try:
+        from ...services.work_loop_service import WorkLoopService
+
+        await WorkLoopService(db).on_task_finished(task_id)
+    except Exception:  # noqa: BLE001 - cancellation itself must still succeed
+        logger.exception("Could not advance work loop after cancelling task %s", task_id)
+
+
 @router.post("/{task_id}/cancel")
 async def cancel_task(
     task_id: str, request: Request, db: AsyncSession = Depends(get_db)
@@ -2113,6 +2123,9 @@ async def cancel_task(
         task = await _require_task_owner(request, task_service, db, task_id)
 
         if task.get("status") in ["completed", "error", "cancelled"]:
+            # A queued task can be cancelled before any worker picks it up. Make
+            # sure its Workschleife item is reconciled so the loop continues.
+            await _advance_work_loop_after_cancel(db, task_id)
             return {"message": f"Task already in terminal state: {task.get('status')}"}
 
         runtime_config = get_config()
@@ -2135,6 +2148,10 @@ async def cancel_task(
             progress_message="Cancelled by user",
             expected_statuses=["queued", "processing"],
         )
+        # If no worker is running the task (queued/deferred), no worker finally
+        # hook would fire. Advancing here keeps a stopped generation from
+        # blocking the rest of the Workschleife.
+        await _advance_work_loop_after_cancel(db, task_id)
 
         return {"message": "Task cancellation requested"}
     except HTTPException:

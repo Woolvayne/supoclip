@@ -791,6 +791,16 @@ class WorkLoopBatch(Base):
     cooldown_seconds: Mapped[int] = mapped_column(
         Integer, nullable=False, default=300, server_default=sql_text("300")
     )
+    # Optional start time for an overnight batch. While it is in the future the
+    # batch stays in status ``scheduled`` and no video is queued.
+    scheduled_start_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # How many videos of this batch may render at once. 1 keeps the original
+    # strictly sequential behaviour; cloud transcription/LLM setups can raise it.
+    max_parallel: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=sql_text("1")
+    )
     next_item_not_before: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

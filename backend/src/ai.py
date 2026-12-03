@@ -15,11 +15,13 @@ from pydantic_ai import Agent, NativeOutput
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic_ai.models.groq import GroqModel
 from pydantic_ai.models.ollama import OllamaModel
 from pydantic_ai.models.openrouter import OpenRouterModel
 from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.profiles.anthropic import AnthropicModelProfile
 from pydantic_ai.providers.anthropic import AnthropicProvider
+from pydantic_ai.providers.groq import GroqProvider
 from pydantic_ai.providers.ollama import OllamaProvider
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pydantic import AliasChoices, BaseModel, Field, field_validator
@@ -442,7 +444,15 @@ def build_transcript_system_prompt(clip_length: str = "auto") -> str:
 _transcript_agent: Optional[Agent[None, TranscriptAnalysis]] = None
 _transcript_agent_signature: Optional[tuple[str | None, ...]] = None
 
-SUPPORTED_LLM_PROVIDERS = {"google", "google-gla", "openai", "openrouter", "anthropic", "ollama"}
+SUPPORTED_LLM_PROVIDERS = {
+    "google",
+    "google-gla",
+    "openai",
+    "openrouter",
+    "groq",
+    "anthropic",
+    "ollama",
+}
 
 
 def _split_llm_name(model_name: str) -> tuple[str, str | None]:
@@ -460,7 +470,7 @@ def _get_missing_llm_key_error(model_name: str, runtime_config: Config) -> Optio
     if provider not in SUPPORTED_LLM_PROVIDERS:
         return (
             f"Unsupported LLM provider '{provider}'. "
-            "Use google-gla:*, openai:*, openrouter:*, anthropic:*, or ollama:*."
+            "Use google-gla:*, openai:*, openrouter:*, groq:*, anthropic:*, or ollama:*."
         )
 
     if not provider_model_name:
@@ -480,6 +490,12 @@ def _get_missing_llm_key_error(model_name: str, runtime_config: Config) -> Optio
 
     if provider == "openrouter" and "/" not in provider_model_name:
         return "OpenRouter model must include its vendor, for example openrouter:anthropic/claude-sonnet-5.5."
+
+    if provider == "groq" and not getattr(runtime_config, "groq_api_key", None):
+        return (
+            "Selected LLM provider is Groq, but GROQ_API_KEY is not set. "
+            "Set GROQ_API_KEY or choose another provider with a matching API key."
+        )
 
     if provider == "openai" and not runtime_config.openai_api_key:
         return (
@@ -561,6 +577,16 @@ def _build_transcript_model(
                 "max_tokens": 8192,
             },
         )
+    if provider == "groq":
+        if not provider_model_name:
+            raise RuntimeError(
+                "Selected LLM provider is Groq, but no model name was provided. "
+                "Use the format groq:<model>, for example groq:llama-3.3-70b-versatile."
+            )
+        return GroqModel(
+            provider_model_name,
+            provider=GroqProvider(api_key=getattr(runtime_config, "groq_api_key", None) or ""),
+        )
     if provider != "ollama":
         return model_name
 
@@ -590,6 +616,7 @@ def get_transcript_agent(clip_length: str = "auto") -> Agent[None, TranscriptAna
         runtime_config.openai_api_key,
         runtime_config.openrouter_api_key,
         runtime_config.openrouter_fallback_model,
+        getattr(runtime_config, "groq_api_key", None),
         runtime_config.google_api_key,
         runtime_config.anthropic_api_key,
         runtime_config.ollama_base_url,
@@ -670,6 +697,7 @@ def get_rerank_agent() -> Agent[None, CandidateRanking]:
         runtime_config.openai_api_key,
         runtime_config.openrouter_api_key,
         runtime_config.openrouter_fallback_model,
+        getattr(runtime_config, "groq_api_key", None),
         runtime_config.google_api_key,
         runtime_config.anthropic_api_key,
         runtime_config.ollama_base_url,
@@ -745,6 +773,7 @@ def get_broll_agent() -> Agent[None, BRollPlan]:
         runtime_config.openai_api_key,
         runtime_config.openrouter_api_key,
         runtime_config.openrouter_fallback_model,
+        getattr(runtime_config, "groq_api_key", None),
         runtime_config.google_api_key,
         runtime_config.anthropic_api_key,
         runtime_config.ollama_base_url,

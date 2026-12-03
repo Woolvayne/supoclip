@@ -189,6 +189,8 @@ SQLITE_SCHEMA_STATEMENTS = [
         status VARCHAR(24) NOT NULL DEFAULT 'running',
         cooldown_enabled BOOLEAN NOT NULL DEFAULT 1,
         cooldown_seconds INTEGER NOT NULL DEFAULT 300,
+        scheduled_start_at DATETIME,
+        max_parallel INTEGER NOT NULL DEFAULT 1,
         next_item_not_before DATETIME,
         clip_length VARCHAR(24) NOT NULL DEFAULT 'auto',
         caption_template VARCHAR(64) NOT NULL DEFAULT 'default',
@@ -663,4 +665,140 @@ class TestWorkLoopService:
             assert finished["completed_items"] == 2
             assert finished["failed_items"] == 1
 
+        await engine.dispose()
+
+
+class TestWorkLoopSchedulingAndParallel:
+    """Scheduled starts and parallel cloud batches must not block the queue."""
+
+    async def _setup(self, monkeypatch):
+        from datetime import datetime, timedelta, timezone
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+
+        @event.listens_for(engine.sync_engine, "connect")
+        def _register_sqlite_now(dbapi_conn, _conn_record):
+            dbapi_conn.create_function(
+                "NOW", 0, lambda: datetime.now(timezone.utc).isoformat()
+            )
+
+        async with engine.begin() as conn:
+            for ddl in SQLITE_SCHEMA_STATEMENTS:
+                await conn.exec_driver_sql(ddl)
+        SessionLocal = async_sessionmaker(
+            engine, class_=AsyncSession, expire_on_commit=False
+        )
+        queue = _FakeQueue()
+        set_config_override(_make_config(backend_auth_secret="test-secret"))
+
+        async def fake_yt_info(_url: str):
+            return {"title": "Mock Video", "duration": 600}
+
+        async def fake_assert_billing(*_a, **_kw):
+            return None
+
+        async def fake_clips(_db, _tid: str):
+            return []
+
+        monkeypatch.setattr(
+            "src.services.work_loop_service.async_get_youtube_video_info", fake_yt_info
+        )
+        monkeypatch.setattr(
+            "src.services.billing_service.BillingService.assert_can_create_task",
+            fake_assert_billing,
+        )
+        monkeypatch.setattr(
+            "src.repositories.clip_repository.ClipRepository.get_clips_by_task", fake_clips
+        )
+        return engine, SessionLocal, queue, datetime, timedelta, timezone
+
+    @pytest.mark.asyncio
+    async def test_scheduled_start_waits_then_starts(self, monkeypatch):
+        (
+            engine,
+            SessionLocal,
+            queue,
+            datetime,
+            timedelta,
+            timezone,
+        ) = await self._setup(monkeypatch)
+        async with SessionLocal() as db:
+            svc = WorkLoopService(db, _make_config(), queue_adapter=queue)
+            start_at = datetime.now(timezone.utc) + timedelta(hours=2)
+            batch = await svc.create_batch(
+                "user-1",
+                None,
+                {
+                    "urls": ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
+                    "scheduled_start_at": start_at.isoformat(),
+                },
+            )
+            assert batch["status"] == "scheduled"
+            assert [it["status"] for it in batch["items"]] == ["pending"]
+            assert not [j for j in queue.jobs if j["kind"] == "processing"]
+
+            still_waiting = await svc.advance_batch(batch["id"])
+            assert still_waiting["status"] == "scheduled"
+
+            started = await svc.resume_batch(
+                batch["id"], "user-1", None, skip_cooldown=True
+            )
+            assert started["status"] == "running"
+            assert [it["status"] for it in started["items"]] == ["processing"]
+            assert started["scheduled_start_at"] is None
+        await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_parallel_batch_continues_after_cancelled_task(self, monkeypatch):
+        (
+            engine,
+            SessionLocal,
+            queue,
+            _datetime,
+            _timedelta,
+            _timezone,
+        ) = await self._setup(monkeypatch)
+        async with SessionLocal() as db:
+            svc = WorkLoopService(db, _make_config(), queue_adapter=queue)
+            batch = await svc.create_batch(
+                "user-1",
+                None,
+                {
+                    "urls": [
+                        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                        "https://www.youtube.com/watch?v=9bZkp7q19f0",
+                        "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                    ],
+                    "cooldown_enabled": False,
+                    "max_parallel": 2,
+                },
+            )
+            assert batch["status"] == "running"
+            assert batch["max_parallel"] == 2
+            assert [it["status"] for it in batch["items"]] == [
+                "processing",
+                "processing",
+                "pending",
+            ]
+            assert len([j for j in queue.jobs if j["kind"] == "processing"]) == 2
+
+            stopped_task_id = batch["items"][1]["task_id"]
+            await db.execute(
+                text(
+                    "UPDATE tasks SET status = 'cancelled', "
+                    "progress_message = 'Cancelled by user', source_metadata = '{}' "
+                    "WHERE id = :id"
+                ),
+                {"id": stopped_task_id},
+            )
+            await db.commit()
+
+            await svc.on_task_finished(stopped_task_id)
+            after_stop = await svc.get_batch(batch["id"], "user-1", None)
+            assert [it["status"] for it in after_stop["items"]] == [
+                "processing",
+                "failed",
+                "processing",
+            ]
+            assert after_stop["failed_items"] == 1
         await engine.dispose()

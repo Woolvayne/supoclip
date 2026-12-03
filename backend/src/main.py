@@ -81,6 +81,7 @@ def create_app(
                 transcription_config.groq_transcription_model,
                 "set" if transcription_config.groq_api_key else "missing",
             )
+            logger.info("LLM: model=%s", transcription_config.llm)
             try:
                 # Pre-inbox Discord webhooks become admin-managed rows, once (docs/feedback.md).
                 from .feedback.webhooks import import_env_webhooks

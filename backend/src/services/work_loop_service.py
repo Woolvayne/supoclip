@@ -16,7 +16,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..caption_templates import CAPTION_TEMPLATES, FX_CAPTION_TEMPLATES_DICT
@@ -37,6 +37,7 @@ from .task_service import TaskService
 logger = logging.getLogger(__name__)
 
 MAX_ITEMS_PER_BATCH = 100
+MAX_PARALLEL_ITEMS = 4
 MAX_COOLDOWN_SECONDS = 24 * 3600  # up to 24 hours between videos
 DEFAULT_COOLDOWN_SECONDS = 300  # 5 minutes default CPU cooldown
 VALID_PUBLISH_MODES = {"off", "scheduled", "immediate"}
@@ -67,6 +68,22 @@ def _iso(dt: Optional[datetime]) -> Optional[str]:
 def _trim_err(text: Any, limit: int = 500) -> str:
     cleaned = " ".join(str(text or "").split())
     return cleaned[:limit] if len(cleaned) > limit else cleaned
+
+
+def _parse_start_at(value: Any) -> Optional[datetime]:
+    """Parse an optional ISO start time; naive values are interpreted as UTC."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(float(value), tz=timezone.utc)
+    text = str(value).strip()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise WorkLoopError(422, "Startzeit muss ein gültiger ISO-Zeitpunkt sein.") from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def parse_work_loop_urls(
@@ -175,6 +192,8 @@ def serialize_work_loop_batch(
         "cooldown_enabled": bool(batch.cooldown_enabled),
         "cooldown_seconds": int(batch.cooldown_seconds or 0),
         "cooldown_minutes": round(int(batch.cooldown_seconds or 0) / 60, 2),
+        "scheduled_start_at": _iso(batch.scheduled_start_at),
+        "max_parallel": max(1, int(batch.max_parallel or 1)),
         "next_item_not_before": _iso(not_before),
         "cooldown_remaining_seconds": cooldown_remaining_seconds,
         "clip_length": batch.clip_length or "auto",
@@ -270,6 +289,15 @@ class WorkLoopService:
                 422, "CPU-Pause muss zwischen 0 Minuten und 24 Stunden liegen."
             )
 
+        try:
+            max_parallel = int(data.get("max_parallel", 1))
+        except (TypeError, ValueError) as exc:
+            raise WorkLoopError(422, "max_parallel must be an integer.") from exc
+        max_parallel = max(1, min(MAX_PARALLEL_ITEMS, max_parallel))
+        scheduled_start_at = _parse_start_at(
+            data.get("scheduled_start_at", data.get("start_at"))
+        )
+
         clip_length = str(data.get("clip_length") or "auto").strip()
         if clip_length not in CLIP_DURATIONS:
             raise WorkLoopError(422, f"Ungültige Clip-Länge '{clip_length}'.")
@@ -320,6 +348,8 @@ class WorkLoopService:
         return {
             "cooldown_enabled": cooldown_enabled,
             "cooldown_seconds": cooldown_seconds,
+            "scheduled_start_at": scheduled_start_at,
+            "max_parallel": max_parallel,
             "clip_length": clip_length,
             "caption_template": caption_template,
             "output_format": output_format,
@@ -352,13 +382,20 @@ class WorkLoopService:
             custom_name = f"Workschleife ({len(urls)} Videos · {now_str})"
 
         now = datetime.now(timezone.utc)
+        scheduled_start_at = opts.get("scheduled_start_at")
+        if scheduled_start_at is not None and scheduled_start_at > now:
+            initial_status = "scheduled"
+        elif start_immediately:
+            initial_status = "running"
+        else:
+            initial_status = "paused"
         batch = WorkLoopBatch(
             user_id=user_id,
             team_id=team_id,
             name=custom_name[:200],
-            status="running" if start_immediately else "paused",
+            status=initial_status,
             total_items=len(urls),
-            started_at=now if start_immediately else None,
+            started_at=now if initial_status == "running" else None,
             **opts,
         )
         self.db.add(batch)
@@ -377,7 +414,7 @@ class WorkLoopService:
 
         await self.db.commit()
 
-        if start_immediately:
+        if initial_status == "running":
             await self.advance_batch(batch.id)
 
         await self.db.refresh(batch)
@@ -397,7 +434,7 @@ class WorkLoopService:
                 select(WorkLoopBatch.id)
                 .where(
                     self._scope_clause(user_id, team_id),
-                    WorkLoopBatch.status.in_(("running", "cooling_down")),
+                    WorkLoopBatch.status.in_(("scheduled", "running", "cooling_down")),
                 )
                 .limit(10)
             )
@@ -427,7 +464,7 @@ class WorkLoopService:
         self, batch_id: str, user_id: str, team_id: Optional[str]
     ) -> Dict[str, Any]:
         batch = await self._get_owned_batch(batch_id, user_id, team_id)
-        if batch.status in {"running", "cooling_down"}:
+        if batch.status in {"scheduled", "running", "cooling_down"}:
             await self.advance_batch(batch.id)
             await self.db.refresh(batch)
         items = await self._load_items(batch.id)
@@ -452,6 +489,12 @@ class WorkLoopService:
                     else batch.cooldown_seconds
                 )
             ),
+            "scheduled_start_at": (
+                data.get("scheduled_start_at")
+                if "scheduled_start_at" in data or "start_at" in data
+                else batch.scheduled_start_at
+            ),
+            "max_parallel": data.get("max_parallel", batch.max_parallel),
             "clip_length": data.get("clip_length", batch.clip_length),
             "caption_template": data.get("caption_template", batch.caption_template),
             "output_format": data.get("output_format", batch.output_format),
@@ -481,6 +524,18 @@ class WorkLoopService:
         if not batch.cooldown_enabled and batch.status == "cooling_down":
             batch.next_item_not_before = None
             batch.status = "running"
+        if "scheduled_start_at" in data or "start_at" in data:
+            start_at = batch.scheduled_start_at
+            now = datetime.now(timezone.utc)
+            if start_at is not None and start_at.tzinfo is None:
+                start_at = start_at.replace(tzinfo=timezone.utc)
+            if start_at is not None and start_at > now:
+                if batch.status in {"scheduled", "paused"}:
+                    batch.status = "scheduled"
+                    batch.started_at = None
+                    batch.next_item_not_before = None
+            elif batch.status == "scheduled":
+                batch.status = "paused"
         await self.db.commit()
         if batch.status == "running":
             await self.advance_batch(batch.id)
@@ -533,7 +588,7 @@ class WorkLoopService:
         self, batch_id: str, user_id: str, team_id: Optional[str]
     ) -> Dict[str, Any]:
         batch = await self._get_owned_batch(batch_id, user_id, team_id)
-        if batch.status not in {"running", "cooling_down"}:
+        if batch.status not in {"scheduled", "running", "cooling_down"}:
             raise WorkLoopError(422, f"Workschleife kann im Status '{batch.status}' nicht pausiert werden.")
         batch.status = "paused"
         batch.next_item_not_before = None
@@ -550,13 +605,15 @@ class WorkLoopService:
         skip_cooldown: bool = False,
     ) -> Dict[str, Any]:
         batch = await self._get_owned_batch(batch_id, user_id, team_id)
-        if batch.status not in {"paused", "cooling_down", "failed"}:
+        if batch.status not in {"scheduled", "paused", "cooling_down", "failed"}:
             if batch.status == "running" and skip_cooldown:
                 batch.next_item_not_before = None
             else:
                 raise WorkLoopError(
                     422, f"Workschleife ist bereits im Status '{batch.status}'."
                 )
+        # "Jetzt starten" for a scheduled batch, or a normal resume.
+        batch.scheduled_start_at = None
         if batch.status == "failed":
             # Reset failed items without tasks back to pending on resume
             items = await self._load_items(batch.id)
@@ -624,7 +681,7 @@ class WorkLoopService:
         rows = (
             await self.db.execute(
                 select(WorkLoopBatch.id)
-                .where(WorkLoopBatch.status.in_(("running", "cooling_down")))
+                .where(WorkLoopBatch.status.in_(("scheduled", "running", "cooling_down")))
                 .order_by(WorkLoopBatch.created_at.asc())
                 .limit(limit)
             )
@@ -642,8 +699,22 @@ class WorkLoopService:
                 logger.exception("Failed advancing work loop batch %s", batch_id)
         return {"checked": checked, "started_next": started_next}
 
+    async def _claim_item_for_start(self, item_id: str) -> bool:
+        """Atomically claim a pending item so concurrent advances cannot start it twice."""
+        now = datetime.now(timezone.utc)
+        result = await self.db.execute(
+            text(
+                "UPDATE work_loop_items "
+                "SET status = 'starting', started_at = :now, updated_at = :now "
+                "WHERE id = :id AND status = 'pending'"
+            ),
+            {"id": item_id, "now": now},
+        )
+        await self.db.commit()
+        return result.rowcount == 1
+
     async def advance_batch(self, batch_id: str) -> Dict[str, Any]:
-        """Strictly sequential state transition for a single WorkLoopBatch."""
+        """Advance a WorkLoopBatch, starting up to ``max_parallel`` videos at once."""
         stmt = select(WorkLoopBatch).where(WorkLoopBatch.id == batch_id)
         try:
             stmt = stmt.with_for_update()
@@ -656,11 +727,46 @@ class WorkLoopService:
 
         items = await self._load_items(batch.id)
         now = datetime.now(timezone.utc)
-        just_finished_an_item = False
+        max_parallel = max(1, min(MAX_PARALLEL_ITEMS, int(batch.max_parallel or 1)))
 
-        # 1) Reconcile any currently 'processing' item against its underlying Task
+        # A scheduled batch waits for its start time. The cron worker and the
+        # list/get endpoints call this, so it starts without a separate timer.
+        if batch.status == "scheduled":
+            start_at = batch.scheduled_start_at
+            if start_at is not None:
+                if start_at.tzinfo is None:
+                    start_at = start_at.replace(tzinfo=timezone.utc)
+                if now < start_at:
+                    await self.db.commit()
+                    return {
+                        "status": "scheduled",
+                        "next_item_not_before": _iso(start_at),
+                    }
+            batch.status = "running"
+            batch.started_at = batch.started_at or now
+
+        just_finished_an_item = False
+        active_count = 0
+
+        # A worker can die between claiming an item and creating its task.
+        # Release such stale claims so they cannot block the rest of the loop.
+        stale_before = now - timedelta(minutes=10)
+        for item in items:
+            if item.status != "starting":
+                continue
+            claimed_at = item.started_at or item.updated_at
+            if claimed_at is not None:
+                if claimed_at.tzinfo is None:
+                    claimed_at = claimed_at.replace(tzinfo=timezone.utc)
+                if claimed_at < stale_before:
+                    item.status = "failed"
+                    item.error_message = "Start wurde unterbrochen."
+                    item.finished_at = now
+                    batch.last_error = item.error_message
+                    just_finished_an_item = True
+
+        # 1) Reconcile every 'processing' item against its underlying Task.
         processing_items = [i for i in items if i.status == "processing"]
-        still_running = False
         for item in processing_items:
             if not item.task_id:
                 item.status = "failed"
@@ -674,7 +780,7 @@ class WorkLoopService:
             if task and t_status in {"queued", "processing"}:
                 if task.get("source_title") and not item.title:
                     item.title = str(task["source_title"])[:500]
-                still_running = True
+                active_count += 1
                 continue
 
             if task and t_status == "completed":
@@ -706,17 +812,16 @@ class WorkLoopService:
 
         self._recompute_counters(batch, items)
 
-        # If a video is still actively rendering, never start a second one!
-        if still_running:
-            await self.db.commit()
-            return {"status": batch.status, "active": True}
-
         if batch.status in {"paused", "cancelled"}:
             await self.db.commit()
             return {"status": batch.status}
 
+        starting_count = sum(1 for i in items if i.status == "starting")
         pending_items = [i for i in items if i.status == "pending"]
         if not pending_items:
+            if active_count or starting_count:
+                await self.db.commit()
+                return {"status": batch.status, "active": True}
             batch.next_item_not_before = None
             batch.finished_at = batch.finished_at or now
             batch.status = (
@@ -727,7 +832,25 @@ class WorkLoopService:
             await self.db.commit()
             return {"status": batch.status}
 
-        # 2) Enforce CPU Cooldown Pause between videos when enabled!
+        # All parallel slots are busy.
+        if active_count + starting_count >= max_parallel:
+            await self.db.commit()
+            return {"status": batch.status, "active": True}
+
+        # 2) An already running cooldown is never extended by another item
+        # finishing; the next start happens when the original wake time is due.
+        not_before = batch.next_item_not_before
+        if not_before is not None:
+            if not_before.tzinfo is None:
+                not_before = not_before.replace(tzinfo=timezone.utc)
+            if now < not_before:
+                batch.status = "cooling_down"
+                await self.db.commit()
+                return {"status": "cooling_down", "next_item_not_before": _iso(not_before)}
+
+        # 3) A finished video starts the configured CPU cooldown before a free
+        # slot is filled again. Cancelled/failed videos follow the same path so
+        # the loop never stalls on a stopped generation.
         if (
             just_finished_an_item
             and batch.cooldown_enabled
@@ -745,24 +868,25 @@ class WorkLoopService:
             )
             return {"status": "cooling_down", "next_item_not_before": _iso(wake_at)}
 
-        not_before = batch.next_item_not_before
-        if not_before is not None:
-            if not_before.tzinfo is None:
-                not_before = not_before.replace(tzinfo=timezone.utc)
-            if now < not_before:
-                batch.status = "cooling_down"
-                await self.db.commit()
-                return {"status": "cooling_down", "next_item_not_before": _iso(not_before)}
-
-        # 3) Cooldown elapsed (or first item): start pending items sequentially until one queues cleanly
+        # 4) Fill every free parallel slot, skipping items that fail preflight.
         batch.next_item_not_before = None
         batch.status = "running"
         batch.started_at = batch.started_at or now
 
         started_item_id: Optional[str] = None
+        started_count = 0
         for next_item in pending_items:
+            if active_count + starting_count + started_count >= max_parallel:
+                break
             next_item_id = str(next_item.id)
-            ok = await self._start_single_item(batch, next_item)
+            # Claim before any network/preflight work. A concurrent cron or
+            # worker callback may also be advancing this batch.
+            if not await self._claim_item_for_start(next_item_id):
+                continue
+            claimed_item = await self.db.get(WorkLoopItem, next_item_id)
+            if claimed_item is None:
+                continue
+            ok = await self._start_single_item(batch, claimed_item)
             if not ok:
                 batch = await self.db.get(WorkLoopBatch, batch_id)
                 items = await self._load_items(batch_id)
@@ -770,13 +894,16 @@ class WorkLoopService:
                     return {"status": "not_found"}
             self._recompute_counters(batch, items)
             if ok:
+                await self.db.commit()
+                started_count += 1
                 started_item_id = next_item_id
-                break
             if batch.status == "paused":
                 break
 
         # Check if all items exhausted on immediate preflight errors
-        if started_item_id is None and not any(i.status in {"pending", "processing"} for i in items):
+        if started_item_id is None and not any(
+            i.status in {"pending", "starting", "processing"} for i in items
+        ):
             batch.finished_at = datetime.now(timezone.utc)
             batch.status = (
                 "failed"
@@ -865,6 +992,7 @@ class WorkLoopService:
 
             source_key = await source_key_for_url(self.db, batch.user_id, url)
             processing_mode = batch.processing_mode or self.config.default_processing_mode or "fast"
+            max_parallel = max(1, min(MAX_PARALLEL_ITEMS, int(batch.max_parallel or 1)))
             task_id = await task_service.create_task_with_source(
                 user_id=batch.user_id,
                 url=url,
@@ -885,7 +1013,10 @@ class WorkLoopService:
                 "output_format": batch.output_format or "vertical",
                 "add_subtitles": bool(batch.add_subtitles),
                 "source_watermark": bool(batch.source_watermark),
-                "auto_sequential_queue": True,
+                # A parallel cloud batch must not force the account back to one
+                # render. Sequential batches keep the old protective flag.
+                "auto_sequential_queue": max_parallel <= 1,
+                "work_loop_parallelism": max_parallel,
                 "work_loop_batch_id": batch.id,
                 "work_loop_item_id": item.id,
                 **({"source_channel": source_channel} if source_channel else {}),

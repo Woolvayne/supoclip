@@ -812,10 +812,19 @@ export WHISPER_MODEL_SIZE=base
 export TRANSCRIPTION_LANGUAGE=
 
 export OPENROUTER_API_KEY="${OPENROUTER_KEY:-}"
-export LLM="openrouter:openrouter/free"
-export RERANK_LLM="openrouter:openrouter/free"
-export AI_EDIT_MODEL="openrouter:openrouter/free"
-export EDIT_PLAN_LLM="openrouter:openrouter/free"
+# Use whichever hosted LLM the operator actually configured. Groq can serve
+# both transcription and clip analysis with the same key.
+if [[ -n "${OPENROUTER_API_KEY:-}" ]]; then
+  DEFAULT_LLM="openrouter:openrouter/free"
+elif [[ -n "${GROQ_API_KEY:-}" ]]; then
+  DEFAULT_LLM="groq:llama-3.3-70b-versatile"
+else
+  DEFAULT_LLM="openrouter:openrouter/free"
+fi
+export LLM="${LLM:-${DEFAULT_LLM}}"
+export RERANK_LLM="${RERANK_LLM:-${LLM}}"
+export AI_EDIT_MODEL="${AI_EDIT_MODEL:-openrouter:openrouter/free}"
+export EDIT_PLAN_LLM="${EDIT_PLAN_LLM:-${LLM}}"
 
 export SOCIAL_PUBLISHING_ACCESS="all"
 export SOCIAL_PUBLISHING_PROVIDERS="youtube,tiktok,instagram,buffer"

@@ -289,6 +289,8 @@ CREATE TABLE IF NOT EXISTS work_loop_batches (
     status VARCHAR(24) NOT NULL DEFAULT 'running',
     cooldown_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     cooldown_seconds INTEGER NOT NULL DEFAULT 300,
+    scheduled_start_at TIMESTAMP WITH TIME ZONE,
+    max_parallel INTEGER NOT NULL DEFAULT 1,
     next_item_not_before TIMESTAMP WITH TIME ZONE,
     clip_length VARCHAR(24) NOT NULL DEFAULT 'auto',
     caption_template VARCHAR(64) NOT NULL DEFAULT 'default',
@@ -313,6 +315,9 @@ CREATE TABLE IF NOT EXISTS work_loop_batches (
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE work_loop_batches ADD COLUMN IF NOT EXISTS scheduled_start_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE work_loop_batches ADD COLUMN IF NOT EXISTS max_parallel INTEGER NOT NULL DEFAULT 1;
 
 CREATE INDEX IF NOT EXISTS idx_work_loop_batches_user_id ON work_loop_batches (user_id);
 CREATE INDEX IF NOT EXISTS idx_work_loop_batches_status ON work_loop_batches (status);

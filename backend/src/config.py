@@ -734,6 +734,8 @@ class Config:
             return "anthropic:claude-4-sonnet"
         if self.openrouter_api_key:
             return "openrouter:anthropic/claude-sonnet-5.5"
+        if self.groq_api_key:
+            return "groq:llama-3.3-70b-versatile"
         return "google-gla:gemini-3-flash-preview"
 
 

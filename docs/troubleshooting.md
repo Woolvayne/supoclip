@@ -192,6 +192,7 @@ Verify:
 - `LLM=google-gla:...` requires `GOOGLE_API_KEY`
 - `LLM=anthropic:...` requires `ANTHROPIC_API_KEY`
 - `LLM=openrouter:...` requires `OPENROUTER_API_KEY`
+- `LLM=groq:...` requires `GROQ_API_KEY`
 - `LLM=ollama:...` requires a reachable Ollama endpoint
 
 ## YouTube length check times out

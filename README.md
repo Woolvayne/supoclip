@@ -73,7 +73,7 @@ SupoClip gives you the same core pipeline without the leash:
 
 ## Quick Start
 
-You need Docker, an [AssemblyAI](https://www.assemblyai.com/) API key for transcription, and one LLM provider key (Google, OpenAI, Anthropic, or a local Ollama).
+You need Docker, a transcription key (Groq or AssemblyAI), and one LLM provider key (Groq, OpenRouter, Google, OpenAI, Anthropic, or a local Ollama).
 
 ```bash
 git clone https://github.com/FujiwaraChoki/supoclip.git

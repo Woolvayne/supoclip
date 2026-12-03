@@ -543,7 +543,7 @@
     }
   },
   "sourceWatermark": "Kanal-Wasserzeichen (Credit)",
-  "sourceWatermarkHint": "Brennt automatisch „Credit: Kanalname“ oben links ins Video ein und ergänzt den Credit in Social-Captions.",
+  "sourceWatermarkHint": "Brennt automatisch oben links das YouTube-Logo (bzw. den Plattformnamen) und den Kanalnamen ins Video ein und ergänzt den Credit in Social-Captions.",
   "sourceChannelLabel": "Eigener Kanalname (optional)",
   "sourceChannelPlaceholder": "Automatisch vom Kanal erkennen",
   "workLoopQuickLink": "Workschleife (Mehrere Links über Nacht)",

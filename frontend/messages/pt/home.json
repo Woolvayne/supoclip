@@ -543,7 +543,7 @@
     }
   },
   "sourceWatermark": "Marca d'água do canal (Credit)",
-  "sourceWatermarkHint": "Grava automaticamente \"Credit: Canal\" no canto superior esquerdo e adiciona o crédito nas legendas sociais.",
+  "sourceWatermarkHint": "Incorpora automaticamente o logotipo do YouTube (ou o nome da plataforma) e o nome do canal na área segura superior esquerda, e adiciona o crédito nas publicações sociais.",
   "sourceChannelLabel": "Nome do canal personalizado (opcional)",
   "sourceChannelPlaceholder": "Detectar automaticamente do canal",
   "workLoopQuickLink": "Loop de Trabalho (Vários links à noite)",

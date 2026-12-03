@@ -543,7 +543,7 @@
     }
   },
   "sourceWatermark": "Watermark kredit kanal",
-  "sourceWatermarkHint": "Menambahkan \"Credit: NamaKanal\" secara otomatis di pojok kiri atas video dan di caption sosial.",
+  "sourceWatermarkHint": "Otomatis menempelkan logo YouTube (atau nama platform) dan nama channel di area aman kiri atas, serta menambahkan kredit kreator ke caption sosial.",
   "sourceChannelLabel": "Nama kanal khusus (opsional)",
   "sourceChannelPlaceholder": "Deteksi otomatis dari kanal sumber",
   "workLoopQuickLink": "Work Loop (Banyak link semalaman)",

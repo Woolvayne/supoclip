@@ -543,7 +543,7 @@
     }
   },
   "sourceWatermark": "Source channel credit",
-  "sourceWatermarkHint": "Automatically burns \"Credit: ChannelName\" into the top-left safe zone and appends creator credit to social captions.",
+  "sourceWatermarkHint": "Automatically burns the YouTube logo (or platform name) and the channel name into the top-left safe zone and appends creator credit to social captions.",
   "sourceChannelLabel": "Custom channel name (optional)",
   "sourceChannelPlaceholder": "Auto-detect from source channel",
   "workLoopQuickLink": "Work Loop (Multiple links overnight)",

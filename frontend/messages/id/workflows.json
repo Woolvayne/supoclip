@@ -41,7 +41,7 @@
   "lengthLong": "Panjang (60–120d)",
   "captionTemplateLabel": "Gaya teks",
   "subtitlesToggle": "Teks animasi otomatis",
-  "watermarkToggle": "Sertakan kredit channel di video (“Credit: YouTube · Channel”) dan di caption",
+  "watermarkToggle": "Tampilkan kredit channel di video (logo YouTube + nama channel) dan di caption",
   "webhookLabel": "Webhook opsional (Discord / n8n / Make)",
   "webhookPlaceholder": "https://discord.com/api/webhooks/... atau URL HTTPS",
   "webhookHint": "Kirim klip siap pakai ke Discord atau automasi Anda tanpa akun tambahan.",

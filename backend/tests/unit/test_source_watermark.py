@@ -179,7 +179,7 @@ def test_resolve_task_watermark_text_adds_the_source_platform():
     )
 
 
-def test_watermark_badge_is_larger_and_shows_platform_then_channel():
+def test_youtube_watermark_uses_logo_then_only_the_channel_name():
     style_line, events = build_source_watermark_ass(
         "Credit: YouTube · MrBeast",
         video_width=1080,
@@ -189,10 +189,16 @@ def test_watermark_badge_is_larger_and_shows_platform_then_channel():
     font_px = int(style_line.split(",")[2])
     # 0.042 * 1080 = 45 px: clearly bigger than the old 28 px badge.
     assert font_px == 45
-    assert "YouTube" in events[0]
-    assert "MrBeast" in events[0]
-    assert " \\N " not in events[0]
-    assert events[0].index("YouTube") < events[0].index("MrBeast")
+    assert "Style: WatermarkLogo," in style_line
+    assert len(events) == 2
+    logo, text = events
+    assert "WatermarkLogo" in logo and "\\p1" in logo
+    # The supplied mark is a white squircle with a transparent play triangle.
+    assert logo.count("m ") == 2
+    assert "MrBeast" in text
+    assert "Credit:" not in text
+    assert "YouTube" not in text
+    assert " \\N " not in text
 
 
 def test_watermark_badge_scales_with_smaller_outputs():

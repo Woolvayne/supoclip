@@ -543,7 +543,7 @@
     }
   },
   "sourceWatermark": "Marca de agua del canal (Credit)",
-  "sourceWatermarkHint": "Incrusta automáticamente «Credit: Canal» arriba a la izquierda y añade el crédito en los textos sociales.",
+  "sourceWatermarkHint": "Integra automáticamente el logotipo de YouTube (o el nombre de la plataforma) y el nombre del canal en la zona segura superior izquierda, y añade el crédito en los textos sociales.",
   "sourceChannelLabel": "Nombre del canal personalizado (opcional)",
   "sourceChannelPlaceholder": "Detectar automáticamente del canal",
   "workLoopQuickLink": "Bucle de trabajo (Varios enlaces por la noche)",
